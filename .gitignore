@@ -1,0 +1,40 @@
+# Local configuration and credentials
+.env
+.env.*
+voice.json
+*.pem
+*.key
+
+# Project footage, voice caches and exports
+.live/
+.render-*/
+*.wav
+*.m4a
+*.mp3
+*.mp4
+*.mov
+*.webm
+*.m4v
+film.json
+计划.json
+时间轴.json
+开场*.json
+开场提示词.txt
+开场六帧.jpg
+复用.json
+样图.jpg
+运镜.jpg
+素材/
+原混音/
+声音/
+切片/
+预览/
+出片/
+
+# Local tooling
+.DS_Store
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+node_modules/

@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Start a fresh shot design from a verified local take. No online requests."""
+import sys
+sys.dont_write_bytecode=True
+import argparse, json, shutil, tempfile
+from pathlib import Path
+import film
+
+def prepare(story,target):
+    film.verify()
+    story=story.resolve();base=story.parent
+    target=target.resolve()
+    film.ensure(not target.exists() and not target.is_relative_to(base),'请指定一个新的、独立的任务目录，保留原任务')
+    m=json.loads(story.read_text())
+    film.check([m]);items=m['shots']
+    film.ensure(8<=len(items)<=12 and items[0].get('file')=='开场.mp4','找不到完整的原分镜或开场')
+    film.opening.check(m,base)
+    voices=film.generate(items,base/'.live',record=False)
+    cues=[{k:s[k] for k in ('kind','tap','count') if k in s} for s in items]
+    # Carry through earlier cue timings even on a second retake.
+    if (base/'复用.json').is_file():
+        cues=json.loads(film.local(base,'复用.json').read_text())['cues']
+    lock=dict(name=m['name'],opening=m['opening'],lines=[s['say'] for s in items],cues=cues)
+    result=[]
+    target.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        job=Path(tmp)/'new';job.mkdir()
+        def copy(src, dest):
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            film.ensure(not dest.exists() and dest.resolve().is_relative_to(job),'目标文件名冲突')
+            shutil.copyfile(src,dest)
+        for name in ('开场记录.json','开场六帧.jpg','开场提示词.txt','开场进度.json','开场生成记录.json'):
+            if (base/name).is_file():copy(film.local(base,name),job/name)
+        for v in set(voices):copy(v,job/'.live'/v.name)
+        # A finished mix is reusable only when every subtitle and every frame still matches.
+        for folder in ('预览','声音','原混音'):
+            if not (base/folder/'试听.m4a').exists() or not (base/folder/'时间轴.json').exists():continue
+            old=json.loads(film.local(base,folder+'/时间轴.json').read_text())
+            if old.get('meta',{}).get('name')!=m['name']:continue
+            mix=film.local(base,folder+'/试听.m4a')
+            if abs(float(film.probe(mix)['format']['duration'])-old['LEN'])>.04:continue
+            copy(mix,job/'原混音/试听.m4a')
+            copy(film.local(base,folder+'/时间轴.json'),job/'原混音/时间轴.json')
+            break
+        files={}
+        for i,s in enumerate(items):
+            o={k:s[k] for k in ('say','label') if k in s}
+            if s['kind'] in ('screen','film'):
+                o.update({k:s[k] for k in ('kind','ai','crop','clip','tap','note') if k in s})
+                src=film.local(base,s['file'])
+                if src not in files:
+                    rel='开场.mp4' if i==0 else f'素材/{i+1:02d}-{src.name}'
+                    copy(src,job/rel);files[src]=rel
+                o['file']=files[src]
+                if o['kind']=='screen':o['camera']=[]
+            else:o.update(kind='model',objects=[],camera=[])
+            result.append(o)
+        m['shots']=result
+        for name,d in [('film.json',m),('复用.json',lock)]:
+            (job/name).write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n')
+        job.rename(target)
+    print(f"已保留 {len(items)} 镜配音、开场与真实素材。请在 {target/'film.json'} 设计每个 model 的 objects，以及所有 model 和 screen 的 camera。原任务未修改。")
+
+if __name__=='__main__':
+    ap=argparse.ArgumentParser()
+    ap.add_argument('old',type=Path,help='已完成的 film.json')
+    ap.add_argument('new',type=Path,help='尚不存在的新任务目录')
+    a=ap.parse_args()
+    try:prepare(a.old,a.new)
+    except (ValueError,TypeError,KeyError,OSError) as e:sys.exit('请修正：'+str(e))

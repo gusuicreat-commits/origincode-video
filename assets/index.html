@@ -1,0 +1,134 @@
+<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family:"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+body>*,.l>*{position:absolute}.l{inset:0}canvas{display:block}.c{left:0;right:0;text-align:center;white-space:nowrap}
+.badge{display:inline-flex;align-items:center;gap:12px;height:60px;padding:0 24px;border-radius:30px;background:linear-gradient(180deg,#e2b54a,#c48d22);color:#1c1404;font-weight:700;font-size:34px}.badge i{font-style:normal;font-size:24px}
+.foot{font:500 25px Menlo,monospace;color:#7d8f80;letter-spacing:.08em}
+</style><script type="importmap">{"imports":{"three":"./库/three/three.module.js","three/addons/":"./库/three/jsm/"}}</script><style>
+#box{left:0;top:650px;width:1080px;height:608px;overflow:hidden;background:#000}#box>*{position:absolute}#box .t{white-space:nowrap;color:#fff;font-weight:600;letter-spacing:.06em;text-shadow:0 2px 24px #000a}
+.tag{display:flex;align-items:center;gap:12px;font-size:23px!important;font-weight:500!important}.tag{background:#0a0b0dd9;padding:7px 18px 7px 12px;line-height:1.3;text-shadow:none!important}.tag i{width:9px;height:26px;background:#e2131f}
+.pin{background:#0a0b0dd9;padding:4px 14px;margin-top:-4px;text-shadow:none!important;font-size:27px!important;letter-spacing:.02em!important;font-weight:500!important}.pin b{color:#ff4a52;font-weight:600}
+.num{font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+#tx{position:absolute;inset:0}#tx>*{position:absolute}#tx>.t{position:absolute}</style><body>
+<canvas id="logo" width="1080" height="1920"></canvas>
+<div class="l" id="card"><div class="c" style="top:1138px" id="k1"><span class="badge" style="height:68px;border-radius:34px;font-size:39px;padding:0 28px"><i>★</i><span data-bind="badge"></span><i>★</i></span></div><div class="c" id="k2" style="top:1222px;font-size:92px;font-weight:700;color:#111;letter-spacing:.04em"><span data-bind="name"></span></div><div class="c" id="k3" style="top:1356px;font-size:36px;color:#6b6f6c;letter-spacing:.06em"><span data-bind="summary"></span></div><div class="c" id="k4" style="top:1424px;font-size:31px;color:#6b6f6c;letter-spacing:.06em"><span data-bind="by"></span></div></div>
+<div class="l" id="main"><canvas id="grid" width="1080" height="1920"></canvas>
+ <div class="l" id="top"><canvas id="mark" width="620" height="180" style="left:230px;top:226px"></canvas>
+ <div class="c" style="top:436px;display:flex;flex-direction:column;align-items:center;gap:16px"><span class="badge"><i>★</i><span data-bind="badge"></span><i>★</i></span><b style="font-size:46px;color:#fff;font-weight:600;letter-spacing:.02em"><span data-bind="title"></span></b></div>
+ <div id="box"><canvas id="in" width="1080" height="608" style="left:0;top:0"></canvas><svg id="ov" width="1080" height="608" style="left:0;top:0"></svg><div id="tx" style="inset:0"></div></div>
+ <svg id="cor" style="left:0;top:620px" width="1080" height="668" fill="none" stroke="#62b355" stroke-width="6"><path d="M78 17H20V32M1002 17H1060V32M78 651H20V636M1002 651H1060V636"/></svg>
+ <div class="c" id="sub" style="top:1352px;font-size:47px;font-weight:600;color:#fff;letter-spacing:.01em"></div>
+ <div style="left:510px;top:1494px;width:60px;height:4px;background:#62b355"></div>
+ <div class="c" style="top:1518px;font-size:41px;font-weight:600;color:#8fd184;letter-spacing:.05em"><span data-bind="features"></span></div>
+ <div class="c foot" style="top:1598px">&lt;/&gt; ORIGINCODE HACKATHON · 2026</div></div>
+ <div class="l" id="end"><canvas id="ico" width="420" height="480" style="left:330px;top:560px"></canvas><canvas id="word" width="760" height="150" style="left:160px;top:1140px"></canvas>
+ <div class="c" id="z1" style="top:1352px;font-size:50px;font-weight:600;color:#fff;letter-spacing:.05em"><span data-bind="sign"></span></div><div class="c" id="z4" style="top:1520px;font-size:34px;color:#cfd8d0;letter-spacing:.06em"><span data-bind="by"></span></div><div class="c foot" id="z2" style="top:1452px">&lt;/&gt; ORIGINCODE HACKATHON · 2026</div><div class="c" id="z3" style="top:1610px;font-size:36px;color:#93a096;letter-spacing:.3em;text-indent:.3em">感谢观看</div></div>
+</div>
+<script type="module">
+import {render} from './studio.js';
+const cfg=await (await fetch('plan.json')).json();
+const {shots,SUB,HEAD,LEN,BODY,meta}=cfg;
+const bind={...meta,by:meta.author?'作者　'+meta.author:'',title:meta.subtitle?meta.name+' · '+meta.subtitle:meta.name,features:meta.features.join(' • '),sign:meta.subtitle?meta.name+' • '+meta.summary:meta.name};
+document.querySelectorAll('[data-bind]').forEach(e=>e.textContent=bind[e.dataset.bind]);
+const $=i=>document.getElementById(i),c01=x=>Math.max(0,Math.min(1,x)),out=x=>1-Math.pow(1-c01(x),4),io=x=>{x=c01(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2};
+const img=async s=>{const m=new Image();m.src=s;await m.decode();return m};
+const rise=(e,p,d=24)=>{const k=out(p);e.style.opacity=k;e.style.transform=`translateY(${(1-k)*d}px)`};
+// 标志：白底原图抠出来，黑线换成白线，去掉投影
+function icon(m){const c=document.createElement('canvas');c.width=m.naturalWidth;c.height=m.naturalHeight;const g=c.getContext('2d');g.drawImage(m,0,0);const d=g.getImageData(0,0,c.width,c.height),p=d.data;let L=1e9,R=0,A=1e9,B=0;
+ for(let i=0;i<p.length;i+=4){const mx=Math.max(p[i],p[i+1],p[i+2]),mn=Math.min(p[i],p[i+1],p[i+2]),sat=mx-mn,gr=c01((sat-35)/40),dk=c01((125-mx)/50),a=Math.max(gr,dk),n=i/4,x=n%c.width,y=n/c.width|0;if(y>830){p[i+3]=0;continue}
+  [p[i],p[i+1],p[i+2]]=gr>dk?[98,179,85]:[255,255,255];p[i+3]=a*255;if(a>.8){L=Math.min(L,x);R=Math.max(R,x);A=Math.min(A,y);B=Math.max(B,y)}}
+ g.putImageData(d,0,0);return{c,L,A,w:R-L+1,h:B-A+1}}
+// 赛事名：深色底原图按亮度抠
+function wordmark(m){const c=document.createElement('canvas');c.width=520;c.height=100;const g=c.getContext('2d');g.drawImage(m,100,755,520,100,0,0,520,100);const d=g.getImageData(0,0,520,100),p=d.data;let L=1e9,R=0,A=1e9,B=0;
+ for(let i=0;i<p.length;i+=4){const x=i/4%520,y=i/4/520|0,green=p[i+1]-p[i]>45,a=green?c01((p[i+1]-60)/100):c01((p[i]-45)/170);if(green)[p[i],p[i+1],p[i+2]]=[98,179,85];else p[i]=p[i+1]=p[i+2]=255;p[i+3]=a*255;if(a>.7){L=Math.min(L,x);R=Math.max(R,x);A=Math.min(A,y);B=Math.max(B,y)}}
+ g.putImageData(d,0,0);return{c,L,A,w:R-L+1,h:B-A+1}}
+const I=icon(await img('标志.png')),N=wordmark(await img('赛事字.png'));
+const put=(g,s,x,y,w)=>{g.imageSmoothingQuality='high';g.drawImage(s.c,s.L-2,s.A-2,s.w+4,s.h+4,x,y,w,w*(s.h+4)/(s.w+4))};
+{const g=$('mark').getContext('2d');put(g,I,0,8,142);put(g,N,152,56,460);const w=$('word').getContext('2d');put(w,N,5,10,750);const k=$('ico').getContext('2d');for(const b of [60,24]){k.shadowColor='#4fb84399';k.shadowBlur=b;put(k,I,85,70,250)}k.shadowBlur=0;put(k,I,85,70,250)}
+// 方格底：每格亮度不同，慢慢明暗；片尾多亮几格
+const rnd=(x,y,s=0)=>{const v=Math.sin(x*127.1+y*311.7+s*74.7)*43758.5453;return v-Math.floor(v)};
+function grid(t,endK){const g=$('grid').getContext('2d');g.fillStyle='#040a06';g.fillRect(0,0,1080,1920);const q=48;for(let y=0;y<40;y++)for(let x=0;x<23;x++){const r=rnd(x,y),f=.5+.5*Math.sin(t*(.6+rnd(x,y,1)*1.6)+rnd(x,y,2)*6.28),mid=1-.75*Math.exp(-Math.pow((y-20)/9,2)),hot=rnd(x,y,3)>.965?f*(.25+.5*endK):0;const a=(.025+.085*r*r*(.5+.5*f))*mid+hot*mid;g.fillStyle=`rgba(86,176,74,${a})`;g.beginPath();g.roundRect(x*q-12+2,y*q+2,q-5,q-5,6);g.fill()}}
+let have={};const draw=async(id,src,fn)=>{if(have[id]===src)return;have[id]=src;fn($(id).getContext('2d'),await img(src))};
+const n4=(n,w)=>String(n).padStart(w,'0');
+const esc=x=>x,k3=(t,a,b,i=.45,o=.3)=>out((t-a)/i)*(1-io((t-b)/o));
+// 大字：一个字一个字从下面升上来
+const big=(s,x,y,z,t,a,b,o={})=>{const q=1-io((t-b)/.25);if(t<a||q<=0)return'';const u=t-a;return`<div class="t" style="left:${x}px;top:${y}px;font-size:${z}px;opacity:${q};${o.c?'width:1080px;text-align:center;left:0;':''}line-height:1.25;${o.css??''}">${[...s].map((c,i)=>{const p=out((u-i*.055)/.55);return`<span style="display:inline-block;transform:translateY(${(1-p)*z*.55}px);opacity:${p};filter:blur(${(1-p)*9}px);${o.hot?`color:rgb(255,${Math.round(255-90*Math.exp(-Math.max(0,u-i*.055-.2)*2.2))},${Math.round(250-190*Math.exp(-Math.max(0,u-i*.055-.2)*2.2))});text-shadow:0 0 ${26*Math.exp(-Math.max(0,u-i*.055)*1.6)+4}px #ff7a2acc`:''}">${c}</span>`}).join('')}${o.line?`<i style="position:absolute;left:0;bottom:-10px;height:4px;width:${out((u-.45)/.6)*100}%;background:#e2131f"></i>`:''}</div>`};
+const tag=(s,t,a,b,y=30)=>{const p=k3(t,a,b);return p<=0?'':`<div class="t tag" style="left:40px;top:${y}px;opacity:${p}"><i></i>${s}</div>`};
+// 引线标注：从物体上的点拉到旁边的字
+const pin=(P,X,Y,s,t,a,b,right=1)=>{const p=k3(t,a,b);if(p<=0||!P)return['',''];const k=out((t-a)/.5),mx=P[0]+(X-P[0])*k,my=P[1]+(Y-P[1])*k;return[`<g opacity="${p}"><circle cx="${P[0]}" cy="${P[1]}" r="5" fill="#ff3a42"/><circle cx="${P[0]}" cy="${P[1]}" r="${6+16*((t*1.1)%1)}" fill="none" stroke="#ff3a42" stroke-width="1.5" opacity="${1-(t*1.1)%1}"/><path d="M${P[0]} ${P[1]}L${mx} ${my}" stroke="#ffffffb0" stroke-width="1.6"/></g>`,`<div class="t pin" style="${right?`left:${X+12}px`:`right:${1080-X+12}px`};top:${Y-20}px;opacity:${out((t-a-.25)/.4)*p}">${s}</div>`]};
+const stills=new Map(),off=document.createElement("canvas");off.width=1080;off.height=608;
+const previous=off.getContext('2d'),WIPE=.85;
+async function drawStage(g,o,u,i){
+ let im=null;
+ if(o.frames)im=await img('media/'+i+'/'+n4(Math.min(o.frames,Math.floor(u*30+.00001)+1),4)+'.jpg');
+ else if(o.still){if(!stills.has(i))stills.set(i,await img(o.still));im=stills.get(i)}
+ g.fillStyle='#000';g.fillRect(0,0,1080,608);
+ if(o.kind==='film'){
+  g.globalAlpha=i?1:c01(u/.4);g.drawImage(im,0,0,1080,608);g.globalAlpha=1;return {};
+ }
+ return render(g,o,im,u,o.d,i,i===shots.length-1);
+}
+function title(u){
+ const s=meta.short||meta.name,len=[...s].length;
+ const z=len<=3?168:len<=5?150:134,space=len<=3?26:len<=5?22:18;
+ const q=1-io((u-4.05)/.3),x=-30+160*io((u-.2)/1.3),p=k3(u,1.7,4.05,.7);
+ return `<div class="t" style="left:${len<=3?26:14}px;width:1080px;text-align:center;top:138px;line-height:240px;font-size:${z}px;letter-spacing:${space}px;opacity:${q};text-shadow:none!important;color:transparent;background:linear-gradient(100deg,#f4f5f7 ${x-22}%,#fff ${x-10}%,#ff4a55 ${x-2}%,#e2131f00 ${x+8}%);-webkit-background-clip:text;background-clip:text;transform:scale(${1.05-.05*out(u/2.6)})">${s}</div><div style="left:${540-230*out((u-1.1)/.8)}px;top:374px;height:4px;width:${460*out((u-1.1)/.8)}px;background:#e2131f;opacity:${q}"></div><div class="t" style="left:0;width:1080px;text-align:center;top:404px;font-size:40px;font-weight:500;letter-spacing:.22em;text-indent:.22em;opacity:${p};transform:translateY(${(1-p)*14}px)">${meta.summary}</div>`
+}
+async function inner(t){
+ const g=$('in').getContext('2d');g.imageSmoothingQuality='high';
+ const i=shots.findLastIndex(o=>t>=o.a-1e-6),o=shots[i],u=Math.max(0,t-o.a),d=o.d,r=u/d;
+ let h='',v='';
+ if(t>=cfg.nameAt-1e-6){g.fillStyle='#010102';g.fillRect(0,0,1080,608);h=title(t-cfg.nameAt)}
+ else{
+  const api=await drawStage(g,o,u,i);
+  if(i===1&&u<WIPE){
+   await drawStage(previous,shots[0],shots[0].d+u,0);
+   const x=1080*io(u/WIPE);
+   if(x<1080)g.drawImage(off,x,0,1080-x,608,x,0,1080-x,608);
+   if(x>0){const w=g.createLinearGradient(x-150,0,x,0);w.addColorStop(0,'#e2131f00');w.addColorStop(1,'#e2131f66');g.fillStyle=w;g.fillRect(x-150,0,150,608);g.fillStyle='#ff5a62';g.fillRect(x-2,0,4,608)}
+  }
+  if(!i){
+   const end=Math.min(4,d-.45),G=g.createLinearGradient(0,330,0,608);G.addColorStop(0,'#0000');G.addColorStop(1,`rgba(0,0,0,${k3(t,1.45,end)*.8})`);g.fillStyle=G;g.fillRect(0,330,1080,278);
+   h+=big(meta.hook,0,452,84,t,1.55,end,{c:1});
+  }else if(i===shots.length-1){
+   h+=`<div style="position:absolute;left:0;top:0;width:750px;height:608px;background:linear-gradient(90deg,#000d,#0000);opacity:${k3(u,.4,d-.4)}"></div>`+big(meta.echo[0],64,190,66,u,.6,d-.4)+big(meta.echo[1],64,284,66,u,Math.min(2,d*.42),d-.4,{css:'color:#ff3a42;',line:1});
+  }else{
+   if(o.label)h+=tag(o.label,u,i===1?.76:.25,o.kind==='screen'?d*.56:d-.36);
+   if(meta.simulated||o.ai)h+=`<div class="t" style="background:#030609b8;right:25px;top:24px;border-radius:4px;font-size:23px;padding:5px 10px;opacity:${k3(u,.22,d-.35)}">${o.ai?'AI 生成':'模拟演示'}</div>`;
+   if(api.point){
+     const [x,y]=api.point,p=(r-.69)/.21;
+     if(p>0&&p<1)v+=`<circle cx="${x}" cy="${y}" r="${8+p*52}" stroke="#e2131f" stroke-width="5" opacity="${1-p}" fill="none"/>`;
+     if(o.note){const right=x<540,[a,b]=pin(api.point,x+(right?130:-130),Math.max(125,Math.min(y-120,460)),o.note,u,d*.57,d-.38,right);v+=a;h+=b}
+   }
+   for(const [x,y,w,word,px,py] of api.captions||[]){
+     const opacity=k3(u,.12,d-.34);
+     v+='<path d="M'+px+' '+py+' L'+(x+w/2)+' '+(py<y?y:y+49)+'" stroke="#ffffff9c" stroke-width="1.6" opacity="'+opacity+'"/>';
+     h+='<div class="t" style="top:'+y+'px;left:'+x+'px;width:'+w+'px;font-size:34px;line-height:49px;text-align:center;background:#0a0d12db;opacity:'+opacity+'">'+word+'</div>';
+   }
+  }
+  if(!i&&o.ai)h+=' <div class="t" style="font-size:21px;left:20px;top:19px;padding:4px 9px;background:#0009">AI 生成</div>';
+ }
+ $('ov').innerHTML=v;$('tx').innerHTML=h;
+}
+
+
+window.LEN=LEN;window.SUBS=SUB;
+window.at=async t=>{const jobs=[];
+ const m=io((t-HEAD+.3)/.45);$('main').style.opacity=m;$('logo').style.display=$('card').style.display=m<1?'':'none';
+ if(m<1){jobs.push(draw('logo',`片头/${n4(Math.min(225,Math.floor(t*30*1.12)+1),4)}.jpg`,(g,i)=>{const h=973,w=1730,y=330;g.fillStyle='#fff';g.fillRect(0,0,1080,1920);
+   // 上下用边上的颜色铺开（先缩到几个点再拉大，不留条纹），接缝处慢慢过渡
+   const o=document.createElement('canvas');o.width=6;o.height=2;const q=o.getContext('2d');q.imageSmoothingQuality='high';q.drawImage(i,360,60,1200,90,0,0,6,1);q.drawImage(i,360,930,1200,90,0,1,6,1);g.imageSmoothingQuality='high';g.drawImage(o,.5,0,5,2,0,0,1080,1920);
+   const c=document.createElement('canvas');c.width=1080;c.height=h;const k=c.getContext('2d');k.drawImage(i,(1080-w)/2,0,w,h);k.globalCompositeOperation='destination-in';const G=k.createLinearGradient(0,0,0,h);G.addColorStop(0,'#0000');G.addColorStop(.3,'#000');G.addColorStop(.72,'#000');G.addColorStop(1,'#0000');k.fillStyle=G;k.fillRect(0,0,1080,h);g.drawImage(c,0,y)}));
+  rise($('k1'),(t-4.75)/.5);rise($('k2'),(t-4.95)/.5);rise($('k4'),(t-5.4)/.5);rise($('k3'),(t-5.2)/.5)}
+ if(m>0){const e=io((t-BODY)/.5);grid(t,e);$('top').style.opacity=1-e;$('end').style.opacity=e;
+  if(e<1){const f=t-HEAD;await inner(Math.max(0,f));
+   const z=SUB.find(x=>t>=x.b&&t<x.e&&t<BODY);$('sub').textContent=z?.s??'';if(z)$('sub').style.opacity=out((t-z.b)/.15);
+   const p=out((t-HEAD)/.8);$('cor').style.transform=`scale(${1.08-.08*p})`;$('cor').style.opacity=p}
+  if(e>0){const u=t-BODY;$('ico').style.opacity=out((u-.1)/.8);$('ico').style.transform=`scale(${.9+.1*out((u-.1)/1)})`;rise($('word'),(u-.4)/.7);rise($('z1'),(u-.8)/.6);rise($('z2'),(u-1.05)/.6);rise($('z4'),(u-1.25)/.6);rise($('z3'),(u-1.5)/.6)}}
+ await Promise.all(jobs);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))};
+await document.fonts.ready;
+const check=(id,w)=>{const span=document.querySelector(id),px=span.getBoundingClientRect().width;if(px>w)throw Error('文字过长 '+id+'，请缩短，实际 '+Math.ceil(px)+' px，上限 '+w)};
+if([...meta.name].length>4)$('k2').style.fontSize='84px';
+check('#z4 span',970);check('#k1 .badge',1000);check('#k2 span',980);check('#k3 span',975);check('#top b',985);check('[data-bind=features]',985);check('[data-bind=sign]',990);
+const test=$('sub');for(const l of SUB){test.textContent=l.s;if(test.scrollWidth>1080||test.offsetHeight>84)throw Error('字幕太长：'+l.s)}test.textContent='';
+window.ready=1;
+</script>

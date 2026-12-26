@@ -1,0 +1,3 @@
+import * as T from 'three';
+const G={};export async function loadPeople(names){for(const n of names){const[m,b]=await Promise.all([fetch(`人物/${n}.json`).then(r=>r.json()),fetch(`人物/${n}.bin`).then(r=>r.arrayBuffer())]);const[,v,i]=m[0],g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(b,0,v*3),3));g.setIndex(new T.BufferAttribute(new Uint32Array(b,v*12,i),1));g.computeVertexNormals();G[n]=g}}
+export function people(n,color){const g=new T.Group(),m=new T.Mesh(G[n],new T.MeshStandardMaterial({color,roughness:.5}));m.castShadow=m.receiveShadow=true;g.add(m);g.pose=k=>{m.geometry=G[k]};return g}
