@@ -4,14 +4,14 @@ import sys
 sys.dont_write_bytecode=True
 import argparse, json, shutil, tempfile
 from pathlib import Path
-import film
+import film, voice
 
 def prepare(story,target):
     film.verify()
     story=story.resolve();base=story.parent
     target=target.resolve()
     film.ensure(not target.exists() and not target.is_relative_to(base),'请指定一个新的、独立的任务目录，保留原任务')
-    m=json.loads(story.read_text())
+    m=json.loads(story.read_text(encoding='utf-8-sig'))
     film.check([m]);items=m['shots']
     film.ensure(8<=len(items)<=12 and items[0].get('file')=='开场.mp4','找不到完整的原分镜或开场')
     film.opening.check(m,base)
@@ -19,7 +19,7 @@ def prepare(story,target):
     cues=[{k:s[k] for k in ('kind','tap','count') if k in s} for s in items]
     # Carry through earlier cue timings even on a second retake.
     if (base/'复用.json').is_file():
-        cues=json.loads(film.local(base,'复用.json').read_text())['cues']
+        cues=json.loads(film.local(base,'复用.json').read_text(encoding='utf-8-sig'))['cues']
     lock=dict(name=m['name'],opening=m['opening'],lines=[s['say'] for s in items],cues=cues)
     result=[]
     target.parent.mkdir(parents=True,exist_ok=True)
@@ -32,10 +32,12 @@ def prepare(story,target):
         for name in ('开场记录.json','开场六帧.jpg','开场提示词.txt','开场进度.json','开场生成记录.json'):
             if (base/name).is_file():copy(film.local(base,name),job/name)
         for v in set(voices):copy(v,job/'.live'/v.name)
+        if (base/'.live'/voice.INDEX).is_file():
+            copy(film.local(base,'.live/'+voice.INDEX),job/'.live'/voice.INDEX)
         # A finished mix is reusable only when every subtitle and every frame still matches.
         for folder in ('预览','声音','原混音'):
             if not (base/folder/'试听.m4a').exists() or not (base/folder/'时间轴.json').exists():continue
-            old=json.loads(film.local(base,folder+'/时间轴.json').read_text())
+            old=json.loads(film.local(base,folder+'/时间轴.json').read_text(encoding='utf-8-sig'))
             if old.get('meta',{}).get('name')!=m['name']:continue
             mix=film.local(base,folder+'/试听.m4a')
             if abs(float(film.probe(mix)['format']['duration'])-old['LEN'])>.04:continue
@@ -57,7 +59,7 @@ def prepare(story,target):
             result.append(o)
         m['shots']=result
         for name,d in [('film.json',m),('复用.json',lock)]:
-            (job/name).write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n')
+            (job/name).write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         job.rename(target)
     print(f"已保留 {len(items)} 镜配音、开场与真实素材。请在 {target/'film.json'} 设计每个 model 的 objects，以及所有 model 和 screen 的 camera。原任务未修改。")
 

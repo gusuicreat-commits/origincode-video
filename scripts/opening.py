@@ -37,7 +37,7 @@ def check(m,base,bind=False):
     rec=base/'开场记录.json'
     if bind:
         if rec.is_file():
-            before=json.loads(rec.read_text())
+            before=json.loads(rec.read_text(encoding='utf-8-sig'))
             if before.get('input')!=evidence['input'] and before.get('sha256')==evidence['sha256']:
                 raise ValueError('开场描述已变但视频没换。请还原对应描述或选用本次新生成的原片。')
         raw=sp.check_output(['ffmpeg','-v','error','-i',src,'-an','-vf','fps=4,scale=160:90:flags=area,format=gray','-f','rawvideo','-'])
@@ -46,9 +46,9 @@ def check(m,base,bind=False):
         if not changes or sum(x>.009 for x in changes)<len(changes)*.5:
             raise ValueError('开场接近静止，请核对是否下成了图片或空视频。')
         sp.run(['ffmpeg','-v','error','-y','-i',src,'-an','-vf',f'fps={6/length},scale=512:288,tile=2x3','-frames:v','1','-q:v','2',base/'开场六帧.jpg'],check=True)
-        rec.write_text(json.dumps(evidence,ensure_ascii=False,indent=2))
+        rec.write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding='utf-8')
         print('已绑定生成短片，请审看开场六帧.jpg 中的真人、动作和场景。')
-    elif not rec.is_file() or json.loads(rec.read_text())!=evidence:
+    elif not rec.is_file() or json.loads(rec.read_text(encoding='utf-8-sig'))!=evidence:
         raise ValueError('开场记录、提示词与视频不对应。确认本项目生成结果后再执行 bind。')
     return [0,round(min(5.18,length),3)]
 

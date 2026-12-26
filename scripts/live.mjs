@@ -9,9 +9,10 @@ import {setTimeout as pause} from 'node:timers/promises';
 const RATE=24000,MODEL='gpt-live-1.2';
 let key,voice;
 function configure(needKey){
-  const p=process.env.ORIGINCODE_VOICE_CONFIG||join(homedir(),'Library/Application Support/origincode-video/voice.json');
+  const base=process.platform==='win32' ? process.env.LOCALAPPDATA||join(homedir(),'AppData','Local') : join(homedir(),'Library','Application Support');
+  const p=process.env.ORIGINCODE_VOICE_CONFIG||join(base,'origincode-video','voice.json');
   let cfg={};
-  if(existsSync(p))try{cfg=JSON.parse(readFileSync(p,'utf8'))}catch{throw Error('本机专属音色配置无法解析，请核对 voice.json')}
+  if(existsSync(p))try{cfg=JSON.parse(readFileSync(p,'utf8').replace(/^\uFEFF/,''))}catch{throw Error('本机专属音色配置无法解析，请核对 voice.json')}
   voice=process.env.ORIGINCODE_VOICE_ID||cfg.voice;
   if(!/^voice_[\w-]{8,100}$/.test(voice||''))throw Error('缺少系列专属音色。请设置 ORIGINCODE_VOICE_ID，或配置本机 voice.json。');
   if(createHash('sha256').update(voice).digest('hex')!=='9d9f9d48d8aef69ca40850d982e1ab340a12058519d582a33250729611648a69')throw Error('配置的音色与该系列两部原片不一致，请查原工程的音色授权。');

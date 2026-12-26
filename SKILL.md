@@ -5,7 +5,7 @@ description: 将当前项目、演示素材或同项目成片制作或重拍为�
 
 # 中源黑客松系列宣传片
 
-默认完成到本地成片。S 为本技能目录，P 为 `$S/scripts`。JOB、OUT 用两个不存在的新目录绝对路径，F 为 `$JOB/film.json`。保留原件，不改母版、程序或私有配置。
+默认完成到本地成片。S 为本技能目录，P 为 `$S/scripts`。JOB、OUT 用两个不存在的新目录绝对路径，F 为 `$JOB/film.json`。保留原件，不改母版、程序或私有配置。Windows 在 PowerShell 中将下文的 `python3` 换成 `python -X utf8`，文件用 UTF-8。首次出片先运行 `python3 "$P/film.py" doctor` 核对环境和实际显卡。
 
 ## 先确定做什么
 
@@ -26,4 +26,4 @@ description: 将当前项目、演示素材或同项目成片制作或重拍为�
 2. `check` 通过后 `preview --out "$JOB/预览"`。看样图、运镜图，听试听，`python3 "$P/guide.py" time "$JOB/预览"` 查时点。发现问题只修相关镜头并复看衔接。
 3. `render --out "$OUT"`。通过完整解码、帧数、响度和画面变化检查后原速复核，交付成片、时长、素材来源与模拟说明。失败时保留工程并指出缺口。勿外发或附账户信息。
 
-版式、环境或渲染问题查 [母版](references/series.md)。本机 WebKit、Swift 缓存或回环端口受限时按平台要求为原命令申请权限。只清理本次临时文件。
+版式、环境或渲染问题查 [母版](references/series.md)。本机浏览器或回环端口受限时按平台要求为原命令申请权限。只清理本次临时文件。

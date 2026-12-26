@@ -1,8 +1,13 @@
 <!doctype html><meta charset="utf-8"><style>
-*{box-sizing:border-box;margin:0}body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family:"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+@font-face{font-family:SeriesSans;src:url("fonts/NotoSansSC.ttf") format("truetype");font-weight:100 900}
+@font-face{font-family:SeriesMono;src:url("fonts/RobotoMono.ttf") format("truetype");font-weight:100 700}
+:root{--sans:SeriesSans;--mono:SeriesMono}
+:root.classic{--sans:"PingFang SC";--mono:Menlo}
+
+*{box-sizing:border-box;margin:0}body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family:var(--sans),sans-serif;-webkit-font-smoothing:antialiased}
 body>*,.l>*{position:absolute}.l{inset:0}canvas{display:block}.c{left:0;right:0;text-align:center;white-space:nowrap}
 .badge{display:inline-flex;align-items:center;gap:12px;height:60px;padding:0 24px;border-radius:30px;background:linear-gradient(180deg,#e2b54a,#c48d22);color:#1c1404;font-weight:700;font-size:34px}.badge i{font-style:normal;font-size:24px}
-.foot{font:500 25px Menlo,monospace;color:#7d8f80;letter-spacing:.08em}
+.foot{font:500 25px var(--mono),monospace;color:#7d8f80;letter-spacing:.08em}
 </style><script type="importmap">{"imports":{"three":"./库/three/three.module.js","three/addons/":"./库/three/jsm/"}}</script><style>
 #box{left:0;top:650px;width:1080px;height:608px;overflow:hidden;background:#000}#box>*{position:absolute}#box .t{white-space:nowrap;color:#fff;font-weight:600;letter-spacing:.06em;text-shadow:0 2px 24px #000a}
 .tag{display:flex;align-items:center;gap:12px;font-size:23px!important;font-weight:500!important}.tag{background:#0a0b0dd9;padding:7px 18px 7px 12px;line-height:1.3;text-shadow:none!important}.tag i{width:9px;height:26px;background:#e2131f}
@@ -25,6 +30,13 @@ body>*,.l>*{position:absolute}.l{inset:0}canvas{display:block}.c{left:0;right:0;
 </div>
 <script type="module">
 import {render} from './studio.js';
+const classic=new URLSearchParams(location.search).get('type')==='classic';
+document.documentElement.classList.toggle('classic',classic);
+window.seriesFont=classic?'"PingFang SC"':'SeriesSans';
+if(!classic){
+ const faces=await Promise.all(['600 47px SeriesSans','500 25px SeriesMono'].map(s=>document.fonts.load(s)));
+ if(faces.some(f=>!f.length||f[0].status!=='loaded'))throw Error('系列字体载入失败，请核对 assets/fonts');
+}
 const cfg=await (await fetch('plan.json')).json();
 const {shots,SUB,HEAD,LEN,BODY,meta}=cfg;
 const bind={...meta,by:meta.author?'作者　'+meta.author:'',title:meta.subtitle?meta.name+' · '+meta.subtitle:meta.name,features:meta.features.join(' • '),sign:meta.subtitle?meta.name+' • '+meta.summary:meta.name};

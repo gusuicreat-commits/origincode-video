@@ -8,7 +8,7 @@ NSApplication.shared.setActivationPolicy(.prohibited)
   cfg.userContentController.addUserScript(WKUserScript(source: "window.requestAnimationFrame=f=>setTimeout(()=>f(performance.now()),0)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
   cfg.userContentController.addUserScript(WKUserScript(source: "window.E=[];addEventListener('error',e=>E.push(e.message));addEventListener('unhandledrejection',e=>E.push(String(e.reason)+(e.reason&&e.reason.stack||'')));const ce=console.error;console.error=(...a)=>{E.push(a.join(' ').slice(0,900));ce(...a)}", injectionTime: .atDocumentStart, forMainFrameOnly: true))
   let w = WKWebView(frame: r, configuration: cfg), win = NSWindow(contentRect: r, styleMask: .borderless, backing: .buffered, defer: false); win.contentView = w
-  w.load(URLRequest(url: URL(string: "http://127.0.0.1:\(a[3])/index.html")!))
+  w.load(URLRequest(url: URL(string: "http://127.0.0.1:\(a[3])/index.html"+(a.count>4 && a[4]=="classic" ? "?type=classic" : ""))!))
   for _ in 0..<350 { try? await Task.sleep(nanoseconds: 100_000_000); if let k = try? await w.evaluateJavaScript("window.ready||0") as? Int, k == 1 { break } }
   if let e = try? await w.evaluateJavaScript("JSON.stringify(window.E)") as? String, e != "[]" { print(e) }
   guard let ready = try? await w.evaluateJavaScript("window.ready||0") as? Int, ready == 1 else { print("舞台初始化失败"); exit(2) } 

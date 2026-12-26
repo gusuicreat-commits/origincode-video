@@ -28,11 +28,17 @@ await download.saveAs(job + "/开场.mp4");
 
 ## 原工程的声音
 
-本机私有设置在 `~/Library/Application Support/origincode-video/voice.json`。字段 `voice` 是两条参考片实际调用的同一个专属音色编号，`envFile` 是原账户配置文件的绝对路径。也可显式设置 `ORIGINCODE_VOICE_CONFIG` 指向同格式文件，或用 `ORIGINCODE_VOICE_ID` 和 `OPENAI_API_KEY`。使用有权调用该音色的账户。密钥由 Live 客户端在本机读取，不写入任务文件。分享包不包含任何人的密钥和专属音色编号。不要把真实值放进聊天、命令参数、日志、Skill 或压缩包。
+Mac 的私有设置在 `~/Library/Application Support/origincode-video/voice.json`，Windows 在 `%LOCALAPPDATA%\origincode-video\voice.json`。Windows 的 JSON 路径用正斜杠或双反斜杠。字段 `voice` 是两条参考片实际调用的同一个专属音色编号，`envFile` 是原账户配置文件的绝对路径。也可显式设置 `ORIGINCODE_VOICE_CONFIG` 指向同格式文件，或用 `ORIGINCODE_VOICE_ID` 和 `OPENAI_API_KEY`。使用有权调用该音色的账户。密钥由 Live 客户端在本机读取，不写入任务文件。分享包不包含任何人的密钥和专属音色编号。不要把真实值放进聊天、命令参数、日志、Skill 或压缩包。
 
 运行 `python3 "$S/scripts/voice.py"` 只检查本地设置，联网可用性以 record 结果为准。将约 190 字的旁白合成 8 至 12 段，保持原工程的说话要求和完整上下文。每镜所有短句合成一段。使用单声道 24 kHz PCM，保留句中呼吸，修整首尾静音，随后按真实发声长度计算镜头。字幕在停顿处换行，数字一律用汉字念。语气像在身边给朋友看作品。
 
 - `record` 会产生 API 用量。脚本只发送旁白和朗读要求，不提交项目文件；预览和渲染只读本机合格录音，不另行调用模型。
 - `.live` 以音色、模型、版本及台词区分缓存。提示缺字、串句时听 `待核对-镜头号.wav`。先检查文字和断句，再补录失败部分。遇到账户、权限或余额问题要保留已录各段并说明原因。原音色不可用时不自动改用其他服务。
 - 台词、分镜改变后再出试听。核对“月租”“已确认”“上门”等词与真实画面同步，逐句听数字和量词。不要直接从原片剪词拼接。
+
+## 跨电脑复用已有原声
+
+新版录音完成后会在本地生成 `.live/series-cache.json`，核对整组台词、顺序、音频文件名和各段内容。旧版工程需要在已配好原音色的机器上执行一次 `python3 "$P/voice.py" --index "$F"`，只核对已有录音，不联网。连同隐藏目录 `.live`、开场、开场记录、原始素材、任务文件和预览或原混音目录一起复制到自己的另一台电脑。
+
+仅处理可信的本地工程。索引用于检测文件错配，不能证明录音来源。已核对的工程用 `check`、`preview`、`render` 或 `retake.py` 即可离线使用，不用复制账户配置。旧工程缺索引或录音有变时应回原机器复核。新录、改词和补录仍需原音色授权及密钥。
 

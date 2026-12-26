@@ -9,6 +9,10 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {loadPeople,people} from './人物.js';await loadPeople(['站','抬头','低头','靠','走','走二']);
 const W=1350,H=760,V=(x,y,z)=>new T.Vector3(x,y,z),c01=x=>Math.max(0,Math.min(1,x)),io=x=>{x=c01(x);return x*x*x*(x*(6*x-15)+10)},out=x=>1-Math.pow(1-c01(x),4),mix=(a,b,k)=>a+(b-a)*k,rnd=(i,s=0)=>{const v=Math.sin(i*127.1+s*311.7+13.7)*43758.5453;return v-Math.floor(v)};
 const R=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});R.setSize(W,H,false);R.toneMapping=T.ACESFilmicToneMapping;R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;
+// Report the actual device backing the production scene (also checked before each batch).
+const gl=R.getContext(), debug=gl.getExtension('WEBGL_debug_renderer_info');
+window.stageGPU=gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+R.domElement.addEventListener('webglcontextlost',()=>{window.stageLost=true});
 const env=new T.PMREMGenerator(R).fromScene(new RoomEnvironment(),.04).texture;
 const cam=new T.PerspectiveCamera(35,W/H,.05,200),blank=new T.Scene();
 const rt=new T.WebGLRenderTarget(W,H,{type:T.HalfFloatType,samples:2}),comp=new EffectComposer(R,rt),rp=new RenderPass(blank,cam),bloom=new UnrealBloomPass(new T.Vector2(W/2,H/2),.4,.45,1.1);
@@ -69,7 +73,7 @@ function faceText(m,p){
  const c=document.createElement('canvas');c.width=1024;c.height=Math.max(96,Math.min(1024,Math.round(1024*h/w)));
  const g=c.getContext('2d');
  g.fillStyle=['light','ivory','gold'].includes(p.mat||'ivory')?'#11161b':'#fff6ed';
- g.font='600 '+Math.floor(Math.min(.68*c.height,880/[...p.text].length))+'px "PingFang SC"';
+ g.font='600 '+Math.floor(Math.min(.68*c.height,880/[...p.text].length))+'px '+(window.seriesFont||'"PingFang SC"');
  g.textAlign='center';g.textBaseline='middle';g.fillText(p.text,512,c.height*.52,905);
  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
  const f=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false}));

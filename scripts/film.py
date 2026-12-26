@@ -5,10 +5,15 @@ import argparse, concurrent.futures, contextlib, functools, hashlib, http.server
 import re, shutil, socket, subprocess as sp, sys, tempfile, threading, wave
 sys.dont_write_bytecode=True
 from voice import generate
-import opening, design, camera_review
+import opening, design, camera_review, device
 
 DIR=Path(__file__).resolve().parent
 ASSETS=DIR.parent/"assets"
+if sys.platform == 'win32':
+    # A private portable tool directory also works without editing PATH globally.
+    tools=Path(os.environ.get('LOCALAPPDATA',Path.home()/'AppData'/'Local'))/'origincode-video'/'bin'
+    if tools.is_dir():
+        os.environ['PATH']+=os.pathsep+str(tools)
 HEAD=7.2
 FPS=30
 def ensure(ok,msg):
@@ -42,7 +47,7 @@ def local(base,name):
     return f
 def verify():
     manifest=DIR.parent/'series.json'
-    entries=json.loads(manifest.read_text())
+    entries=json.loads(manifest.read_text(encoding='utf-8-sig'))
     for name,digest in entries.items():
         p=DIR.parent/name
         ensure(p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest()==digest,"母版文件缺失或有变动，请还原 "+name)
@@ -67,7 +72,7 @@ def validate(m,base,action):
     ensure(isinstance(shots,list) and 8<=len(shots)<=12,'需要 8 至 12 个镜头，片头和片尾自动添加')
     issues=[];used={};streak=0;count=0;aspects={}
     if (base/'复用.json').exists():
-        reuse=json.loads((base/'复用.json').read_text())
+        reuse=json.loads((base/'复用.json').read_text(encoding='utf-8-sig'))
         ensure(reuse['name']==m['name'] and reuse['opening']==m['opening'] and
                reuse['lines']==[x.get('say') if isinstance(x,dict) else None for x in shots],
                '重拍沿用已核对的原声与开场。请保留镜头数量、旁白和 opening，改稿请另建新任务。')
@@ -199,14 +204,14 @@ def prep(m,base,tmp,audio_only=False):
     plan=dict(HEAD=HEAD,nameAt=frames/30,BODY=(frames+348)/30,LEN=(frames+486)/30,N=frames+486,meta=meta,shots=shots,SUB=subs)
     ensure(70<=plan['LEN']<=80,'总时长临界，请微调一句旁白')
     if remake.exists():
-        reuse=json.loads(remake.read_text())
+        reuse=json.loads(remake.read_text(encoding='utf-8-sig'))
         plan['cueTrack']=reuse['cues']
-    (tmp/'plan.json').write_text(json.dumps(plan,ensure_ascii=False))
+    (tmp/'plan.json').write_text(json.dumps(plan,ensure_ascii=False),encoding='utf-8')
     print(f"全片 {plan['LEN']:.2f} 秒，共 {plan['N']} 帧，旁白调整至 {rate} 倍",flush=True)
     return plan
 def mix(tmp,plan,base):
     if 'cueTrack' in plan and (base/'原混音/试听.m4a').is_file():
-        track=json.loads(local(base,'原混音/时间轴.json').read_text())
+        track=json.loads(local(base,'原混音/时间轴.json').read_text(encoding='utf-8-sig'))
         if all(track[k]==plan[k] for k in ('N','HEAD','nameAt','SUB','LEN')):
             sound=local(base,'原混音/试听.m4a')
             if abs(float(probe(sound)['format']['duration'])-plan['LEN'])<=.04:
@@ -216,10 +221,10 @@ def mix(tmp,plan,base):
     if 'cueTrack' in plan:
         # Keep sound design independent of the new visuals for matched retakes.
         layers=[dict(a=s['a'],d=s['d'],**cue) for s,cue in zip(plan['shots'],plan['cueTrack'])]
-        (tmp/'plan.json').write_text(json.dumps(dict(plan,shots=layers),ensure_ascii=False))
+        (tmp/'plan.json').write_text(json.dumps(dict(plan,shots=layers),ensure_ascii=False),encoding='utf-8')
     try:run('node',DIR/'mix.mjs',cwd=tmp)
     finally:
-        if 'cueTrack' in plan:(tmp/'plan.json').write_text(json.dumps(plan,ensure_ascii=False))
+        if 'cueTrack' in plan:(tmp/'plan.json').write_text(json.dumps(plan,ensure_ascii=False),encoding='utf-8')
     k=len(plan['shots']);audio=[];part=[]
     for i,o in enumerate(plan['shots']):
         audio+=['-i',f'v{i}.wav']
@@ -230,6 +235,16 @@ def mix(tmp,plan,base):
 @contextlib.contextmanager
 def server(tmp):
     class Server(http.server.SimpleHTTPRequestHandler):
+        extensions_map={**http.server.SimpleHTTPRequestHandler.extensions_map,
+                        '.js':'text/javascript','.ttf':'font/ttf','.json':'application/json'}
+        def translate_path(self,path):
+            # Mount immutable assets read-only, including on Windows without symlink privileges.
+            target=Path(super().translate_path(path))
+            if target.is_relative_to(tmp) and not target.exists():
+                fixed=(ASSETS/target.relative_to(tmp)).resolve()
+                if fixed.is_relative_to(ASSETS) and fixed.is_file():
+                    return str(fixed)
+            return str(target)
         def handle(self):
             # WebKit can close an outstanding asset request when a frame batch finishes.
             with contextlib.suppress(ConnectionResetError,BrokenPipeError):
@@ -241,42 +256,71 @@ def server(tmp):
         def list_directory(self,*a):return self.send_error(404)
         def send_head(self):
             p=Path(self.translate_path(self.path))
-            if p.suffix.lower() not in ['.js','.html','.json','.png','.jpg','.bin']:return self.send_error(404)
+            if p.suffix.lower() not in ['.js','.html','.json','.png','.jpg','.bin','.ttf']:return self.send_error(404)
             return super().send_head()
     with http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(tmp))) as srv:
         thread=threading.Thread(target=srv.serve_forever,daemon=True);thread.start()
         try:yield srv.server_port
         finally:srv.shutdown();thread.join()
-def readout(tmp,port,folder,frames):
-    folder.mkdir()
-    result=run(tmp/'render',folder,frames,port,timeout=480)
-    ensure(' 缺 0 ' in result,'出图未完成 '+result[-800:])
-def preview(tmp,port,plan,out):
+@contextlib.contextmanager
+def renderer(tmp,port,engine):
+    if engine[0]=='webkit':
+        def swift(folder,frames):
+            folder.mkdir()
+            result=run(tmp/'render',folder,frames,port,engine[1],timeout=480)
+            ensure(' 缺 0 ' in result,'出图未完成 '+result[-800:])
+        yield swift
+        return
+    # Render one batch at a time, overlapping CPU encoding with the next GPU batch.
+    lock=threading.Lock()
+    with sp.Popen(['node',DIR/'render.mjs',*engine[1:],str(port)],stdin=sp.PIPE,
+                  stdout=sp.PIPE,stderr=sp.STDOUT,encoding='utf-8',errors='replace') as proc:
+        def readout(folder,frames):
+            folder.mkdir()
+            with lock:
+                proc.stdin.write(json.dumps([str(folder),frames])+'\n')
+                proc.stdin.flush()
+                status=proc.stdout.readline().strip()
+                ensure(status.startswith('OK '),status or '出图进程意外退出，请检查设备和浏览器')
+                ensure(int(status[3:])==len(list(folder.glob('*.jpg'))),'出图片数异常')
+        try:
+            info=proc.stdout.readline().strip()
+            ensure(info.startswith('WebGL 2:'),info or '浏览器启动失败')
+            print(info,flush=True)
+            yield readout
+        finally:
+            with contextlib.suppress(BrokenPipeError,OSError):proc.stdin.close()
+            try:proc.wait(timeout=25)
+            except sp.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        ensure(proc.returncode==0,'浏览器退出异常 '+proc.stdout.read()[-450:])
+def preview(tmp,plan,out,readout):
     pos=[2.5,6.34,*[HEAD+o['a']+o['d']*p for o in plan['shots'] for p in (.36,.8)],plan['BODY']-1.3,plan['LEN']-1.5]
     folder=tmp/'sample'
-    readout(tmp,port,folder,','.join(str(round(t*30)) for t in pos))
+    readout(folder,','.join(str(round(t*30)) for t in pos))
     for i,f in enumerate(sorted(folder.glob('*.jpg'))):f.rename(folder/f's{i:02d}.jpg')
     ff('-i',folder/'s%02d.jpg','-vf',f'scale=324:576,tile=5x{math.ceil(len(pos)/5)}','-q:v','2','-frames:v','1',out/'样图.jpg')
     shutil.copy2(tmp/'sound.m4a',out/'试听.m4a')
     # Stage only, one row per shot. Show early, middle, action and end poses.
     frames=[round((HEAD+o['a']+o['d']*p)*30) for o in plan['shots'] for p in (.10,.40,.70,.90)]
     poses=tmp/'poses'
-    readout(tmp,port,poses,','.join(map(str,frames)))
+    readout(poses,','.join(map(str,frames)))
     for i,f in enumerate(sorted(poses.glob('*.jpg'))):f.rename(poses/f'k{i:02d}.jpg')
     ff('-i',poses/'k%02d.jpg','-vf',f'crop=1080:608:0:650,scale=480:270:flags=lanczos,tile=4x{len(plan["shots"])}','-q:v','2','-frames:v','1',out/'运镜.jpg')
-def finish(tmp,port,p,out):
+def finish(tmp,p,out,readout):
     N=p['N'];span=90 if shutil.disk_usage(tmp).free<900*1024**2 else 180
     pieces=[(j,min(N,j+span)-1) for j in range(0,N,span)]
     def render(r):
         n,end=r;folder=tmp/f'frames{n}'
-        readout(tmp,port,folder,f'{n}-{end}')
+        readout(folder,f'{n}-{end}')
         ensure(len(list(folder.glob("*.jpg")))==end-n+1,'出图缺帧')
         ff('-framerate',30,'-start_number',n,'-i',folder/'%05d.jpg','-c:v','libx264','-threads',4,'-preset','medium','-crf',17,'-pix_fmt','yuv420p',tmp/f'seg{n}.mp4')
         shutil.rmtree(folder)
         print(f"画面 {n} 至 {end} / {N}",flush=True)
     workers=1 if shutil.disk_usage(tmp).free<280*1024**2 else 2
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:list(pool.map(render,pieces))
-    (tmp/'list.txt').write_text(''.join(f"file 'seg{n}.mp4'\n" for n,_ in pieces))
+    (tmp/'list.txt').write_text(''.join(f"file 'seg{n}.mp4'\n" for n,_ in pieces),encoding='utf-8')
     if (tmp/'media').is_dir() and not (tmp/'media').is_symlink():shutil.rmtree(tmp/'media')
     ff('-f','concat','-safe',0,'-i','list.txt','-i','sound.m4a','-map','0:v','-map','1:a','-c','copy','-movflags','+faststart','master.mp4',cwd=tmp)
     for n,_ in pieces:(tmp/f'seg{n}.mp4').unlink()
@@ -302,12 +346,26 @@ def check_motion(vid,p):
     print(f'主体每半秒采样，近静止 {frozen}/{len(scores)}',flush=True)
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['plan','record','bind','check','preview','render'])
-    parser.add_argument('story',type=Path)
+    parser.add_argument('action',choices=['doctor','plan','record','bind','check','preview','render'])
+    parser.add_argument('story',type=Path,nargs='?')
+    parser.add_argument('--engine',choices=('auto','chromium','classic'),default='auto')
     parser.add_argument('--out',type=Path)
     args=parser.parse_args()
-    story=args.story.resolve()
     verify()
+    for cmd in ('node','ffmpeg','ffprobe'):
+        ensure(shutil.which(cmd),'找不到 '+cmd+'，请按安装说明配置，并重新打开终端。')
+    if args.action=='doctor':
+        print('母版校验通过。Python',sys.version.split()[0],'Node',run('node','-v').strip(),
+              run('ffmpeg','-version').splitlines()[0].split(' Copyright')[0],flush=True)
+        ensure('libx264' in run('ffmpeg','-hide_banner','-encoders'),'当前 FFmpeg 缺少 libx264，请安装完整版')
+        pick=device.select(args.engine)
+        if pick[0]=='chromium':
+            print('浏览器',Path(pick[1]).name,flush=True)
+            print(run('node',DIR/'render.mjs',*pick[1:],'--probe',timeout=80).strip())
+        else:print('macOS WebKit / Swift，'+pick[1]+'。请用 preview 检查实际画面。')
+        return
+    if not args.story:parser.error('请提供任务目录中的 film.json')
+    story=args.story.resolve()
     m=json.loads(story.read_text(encoding="utf-8-sig"));validate(m,story.parent,args.action)
     if args.action=='plan':
         opening.brief(m,story.parent)
@@ -317,34 +375,35 @@ def main():
         generate(m['shots'],story.parent/'.live')
         print("原工程声轨齐备，AI 开场视频对应，母版校验通过。")
         return
-    ensure(sys.platform=='darwin','统一母版需要 macOS WebKit 与苹方字体')
-    for cmd in ('node','swiftc','ffmpeg','ffprobe'):ensure(shutil.which(cmd),'缺少 '+cmd)
     if args.action in ('preview','render'):
-        # Check loopback permission before materializing large frame batches or invoking Swift.
+        engine=device.select(args.engine)
+        print('出图引擎：',engine[0],Path(engine[1]).name,flush=True)
+        # Check loopback permission before preparing frame batches.
         try:
             with socket.socket() as probe_socket:
                 probe_socket.bind(('127.0.0.1',0))
                 probe_socket.listen(1)
         except PermissionError as e:
-            raise ValueError('当前环境不允许本机回环服务。请按平台规则为这条命令申请本机 WebKit、Swift 缓存与 127.0.0.1 端口权限后重试，无需改动 SDK。') from e
+            raise ValueError('当前环境不允许本机回环服务。请按平台规则为这条命令申请本机浏览器与 127.0.0.1 端口权限后重试。') from e
     out=(args.out or story.parent/'出片').resolve()
     out.mkdir(parents=True,exist_ok=True)
     if args.action=='render':ensure(not (out/'成片.mp4').exists(),"已有成片。换一个 --out 目录保留旧版。")
     with tempfile.TemporaryDirectory(dir=out,prefix='.render-') as d:
         tmp=Path(d)
-        for file in ASSETS.iterdir():(tmp/file.name).symlink_to(file)
+        # Asset requests are resolved by the loopback server.
         p=prep(m,story.parent,tmp,audio_only=args.action=='record')
-        (out/'时间轴.json').write_text(json.dumps(p,ensure_ascii=False,indent=2))
+        (out/'时间轴.json').write_text(json.dumps(p,ensure_ascii=False,indent=2),encoding='utf-8')
         mix(tmp,p,story.parent)
         if args.action=='record':
             shutil.copy2(tmp/'sound.m4a',out/'试听.m4a')
             print('原工程旁白和配乐已混合，录音可复用。')
             return
-        run("swiftc","-Onone","-suppress-warnings",DIR/"render.swift","-o",tmp/"render")
-        with server(tmp) as port:
-            preview(tmp,port,p,out)
+        if engine[0]=='webkit':
+            run("swiftc","-Onone","-suppress-warnings",DIR/"render.swift","-o",tmp/"render")
+        with server(tmp) as port,renderer(tmp,port,engine) as readout:
+            preview(tmp,p,out,readout)
             print('样图、试听已生成',flush=True)
-            if args.action=='render':finish(tmp,port,p,out)
+            if args.action=='render':finish(tmp,p,out,readout)
 if __name__=='__main__':
     try:main()
     except (ValueError,OSError,sp.SubprocessError,KeyError,TypeError) as e:
