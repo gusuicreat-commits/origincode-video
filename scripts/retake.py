@@ -4,7 +4,7 @@ import sys
 sys.dont_write_bytecode=True
 import argparse, json, shutil, tempfile
 from pathlib import Path
-import film, voice
+import film, voice, credits
 
 def prepare(story,target):
     film.verify()
@@ -44,9 +44,12 @@ def prepare(story,target):
             copy(mix,job/'原混音/试听.m4a')
             copy(film.local(base,folder+'/时间轴.json'),job/'原混音/时间轴.json')
             break
+        credits.transfer(base,job)
+        # A new production must ask about credits again, including an explicit opt-out.
+        m.pop('author',None)
         files={}
         for i,s in enumerate(items):
-            o={k:s[k] for k in ('say','label') if k in s}
+            o={k:s[k] for k in ('say','label','subtitleAt') if k in s}
             if s['kind'] in ('screen','film'):
                 o.update({k:s[k] for k in ('kind','ai','crop','clip','tap','note') if k in s})
                 src=film.local(base,s['file'])
@@ -61,7 +64,7 @@ def prepare(story,target):
         for name,d in [('film.json',m),('复用.json',lock)]:
             (job/name).write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         job.rename(target)
-    print(f"已保留 {len(items)} 镜配音、开场与真实素材。请在 {target/'film.json'} 设计每个 model 的 objects，以及所有 model 和 screen 的 camera。原任务未修改。")
+    print(f"已保留 {len(items)} 镜配音、开场与真实素材。请在 {target/'film.json'} 设计每个 model 的 objects，以及所有 model 和 screen 的 camera。原任务未修改。核对署名、作品名和场次后先运行 credits.py。")
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser()

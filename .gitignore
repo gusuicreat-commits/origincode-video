@@ -38,3 +38,12 @@ __pycache__/
 *.log
 *.tmp
 node_modules/
+
+# Per-production identity, events and private review packets
+credits.json
+event.json
+!assets/event.json
+审片/
+审片单.json
+审片意见.json
+空表.json

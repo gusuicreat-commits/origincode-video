@@ -20,6 +20,12 @@ NSApplication.shared.setActivationPolicy(.prohibited)
       try NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: 0.95])!.write(to: out.appendingPathComponent(String(format: "%05d.jpg", f)))
     } catch { bad += 1; print(f, ((error as NSError).userInfo["WKJavaScriptExceptionMessage"] ?? error.localizedDescription)) } }
   if bad > 0 {exit(3)}
+  if out.lastPathComponent == "sample" {
+    do {
+      guard let info = try await w.evaluateJavaScript("JSON.stringify(window.inspectFilm())") as? String else { exit(4) }
+      try info.write(to: out.appendingPathComponent("sight.json"), atomically:true, encoding:.utf8)
+    } catch {print("检查三维取景失败",error);exit(4)}
+  }
   print(list.count, "张 缺", bad, String(format: "%.0f秒", Date().timeIntervalSince(t0))); exit(0)
 }
 Task { await go() }; NSApplication.shared.run()

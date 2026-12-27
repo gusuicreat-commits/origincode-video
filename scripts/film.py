@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Fixed OriginCode 2026 series renderer. Only content goes in film.json."""
+"""Series renderer. User-confirmed credits and event settings live in the job."""
 from pathlib import Path
 import argparse, concurrent.futures, contextlib, functools, hashlib, http.server, json, math, os
 import re, shutil, socket, subprocess as sp, sys, tempfile, threading, wave
 sys.dont_write_bytecode=True
 from voice import generate
-import opening, design, camera_review, device
+import opening, design, camera_review, device, credits, review
 
 DIR=Path(__file__).resolve().parent
 ASSETS=DIR.parent/"assets"
@@ -54,6 +54,7 @@ def verify():
     ensure(all('assets/片头/%04d.jpg'%j in entries for j in range(1,226)),"赛事片头不完整")
 def validate(m,base,action):
     ensure(isinstance(m,dict),"顶层应是一个对象")
+    ev=credits.load(base,m)
     check([m])
     unknown=set(m)-set("name short summary subtitle features author award awardSource hook echo shots simulated opening".split())
     ensure(not unknown,"只填内容，不改母版。无法识别 "+str(sorted(unknown)))
@@ -65,7 +66,6 @@ def validate(m,base,action):
     ensure(array(m.get('features'),3,8) and len(''.join(m['features']))<=19,'features 写三项，共不超过 19 字')
     ensure(array(m.get('echo'),2,9),"echo 写两句呼应开头的短句，每句最多 9 字")
     ensure(type(m.get("simulated")) is bool,"请核对数据，simulated 填 true 或 false")
-    ensure(m.get('award','参赛作品') in ('获奖作品','参赛作品'),'award 只允许参赛作品或获奖作品')
     if m.get('award')=='获奖作品':ensure(text(m.get('awardSource'),200),"获奖作品须给出 awardSource 来源，否则删去 award")
     opening.prompt(m)
     shots=m.get('shots')
@@ -88,7 +88,7 @@ def validate(m,base,action):
                 if 'cameraReason' in o:
                     ensure(text(o['cameraReason'],120) and len(o['cameraReason'])>=6,
                            'cameraReason 用 6 至 120 字写明有意呼应的参照物与变化，无需呼应时删掉该字段')
-            other=set(o)-set(options[k])-set(['say','label','kind'])
+            other=set(o)-set(options[k])-set(['say','label','kind','subtitleAt'])
             ensure(not other,"不支持 "+str(sorted(other)))
             if not i:
                 ensure(k=="film" and o.get("ai") is True and o.get("file")=="开场.mp4","正文第一镜必须是本项目 AI 生成的真人视频，kind 填 film、ai 填 true、file 填开场.mp4")
@@ -103,6 +103,11 @@ def validate(m,base,action):
             if "label" in o:ensure(text(o['label'],12),"label 最长 12 个字")
             lines=o.get('say')
             ensure(isinstance(lines,list) and 1<=len(lines)<=4 and all(text(z,18) and re.search(r'[\w\u3400-\u9fff]',z) for z in lines),"say 用 1 至 4 个短句，每句最多 18 字")
+            if 'subtitleAt' in o:
+                cuts=o['subtitleAt']
+                ensure(len(lines)>1 and nums(cuts,len(lines)-1,12) and
+                       all(b-a>=.46 for a,b in zip([0]+cuts,cuts)),
+                       'subtitleAt 填旁白起点后各句换行秒数，数量比 say 少一，至少间隔 0.46 秒')
             line=''.join(lines)
             ensure(not re.search(r'[0-9]',line),'旁白中的数字用汉字写')
             if not m['simulated']:
@@ -143,6 +148,7 @@ def validate(m,base,action):
     ensure(any(o['kind']=='screen' for o in shots),"至少一处来自项目的真实界面、实物照片或运行录屏")
     ensure(140<=count<=245,f"现在 {count} 字。建议约 190 至 215 字")
     print(f"脚本通过，{len(shots)} 个镜头，{count} 字。",flush=True)
+    return ev
 
 
 def captions(p,o,t,d):
@@ -156,9 +162,12 @@ def captions(p,o,t,d):
         candidates=[x for x in gaps if x>=points[-1]+.48 and abs(x-expected)<min(.6,d*.14) and x<d-.52]
         x=min(candidates,key=lambda x:abs(x-expected)) if candidates else expected
         points.append(min(d-.46*(len(lines)-j-1),max(points[-1]+.46,x)))
+    if 'subtitleAt' in o:
+        ensure(o['subtitleAt'][-1]<=d-.46,f"「{lines[-1]}」切换过晚，请在实际发声后 {d-.46:.2f} 秒内显示")
+        points=[0.0]+o['subtitleAt']
     points.append(d+.15)
     return [dict(b=t+points[i],e=t+points[i+1],s=z) for i,z in enumerate(lines)]
-def prep(m,base,tmp,audio_only=False):
+def prep(m,base,tmp,ev,audio_only=False):
     items=m["shots"]
     remake=(base/'复用.json')
     raw=generate(items,base/".live",record=audio_only and not remake.exists())
@@ -186,6 +195,10 @@ def prep(m,base,tmp,audio_only=False):
             if 'crop' in o:
                 x,y,w,h=o['crop']
                 crop=f'crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},'
+            if o['kind']=='screen':
+                v=next(stream for stream in probe(src)['streams'] if stream['codec_type']=='video')
+                box=o.get('crop',[0,0,1,1])
+                s['screenAspect']=v['width']*box[2]/(v['height']*box[3])
             if 'clip' in o:
                 a,b=o['clip'];want=n+(26 if i==0 else 0)
                 speed=want/30/(b-a)
@@ -200,7 +213,12 @@ def prep(m,base,tmp,audio_only=False):
                 ff('-i',src,'-map_metadata','-1','-frames:v','1','-vf',crop+"scale='min(2560,iw)':-2",tmp/s['still'])
         frames+=n;shots.append(s)
     meta={k:v for k,v in m.items() if k not in ('shots','awardSource','opening')}
-    meta['badge']='郑州联通入企黑客松'+m.get('award','参赛作品')
+    meta.update(badge=ev['event']+ev['category'], year=ev['year'], organizer=ev['organizer'],
+                eventLogo=ev.get('logoHash',''))
+    if ev['logo'] and not audio_only:
+        logo=local(base,ev['logo'])
+        ensure(hashlib.sha256(logo.read_bytes()).hexdigest()==ev['logoHash'],'赛事标志已变，请核对')
+        ff('-i',logo,'-frames:v','1','-map_metadata','-1',tmp/'event-logo.png')
     plan=dict(HEAD=HEAD,nameAt=frames/30,BODY=(frames+348)/30,LEN=(frames+486)/30,N=frames+486,meta=meta,shots=shots,SUB=subs)
     ensure(70<=plan['LEN']<=80,'总时长临界，请微调一句旁白')
     if remake.exists():
@@ -212,11 +230,14 @@ def prep(m,base,tmp,audio_only=False):
 def mix(tmp,plan,base):
     if 'cueTrack' in plan and (base/'原混音/试听.m4a').is_file():
         track=json.loads(local(base,'原混音/时间轴.json').read_text(encoding='utf-8-sig'))
-        if all(track[k]==plan[k] for k in ('N','HEAD','nameAt','SUB','LEN')):
+        if (all(track[k]==plan[k] for k in ('N','HEAD','nameAt','LEN'))
+                and [[x[k] for k in ('a','d','start')] for x in track['shots']]==
+                    [[x[k] for k in ('a','d','start')] for x in plan['shots']]
+                and [x['s'] for x in track['SUB']]==[x['s'] for x in plan['SUB']]):
             sound=local(base,'原混音/试听.m4a')
             if abs(float(probe(sound)['format']['duration'])-plan['LEN'])<=.04:
                 shutil.copyfile(sound,tmp/'sound.m4a')
-                print('原混音与全片字幕时间轴一致，直接复用。',flush=True)
+                print('镜头、台词与发声时间一致，直接复用原混音。',flush=True)
                 return
     if 'cueTrack' in plan:
         # Keep sound design independent of the new visuals for matched retakes.
@@ -308,7 +329,9 @@ def preview(tmp,plan,out,readout):
     readout(poses,','.join(map(str,frames)))
     for i,f in enumerate(sorted(poses.glob('*.jpg'))):f.rename(poses/f'k{i:02d}.jpg')
     ff('-i',poses/'k%02d.jpg','-vf',f'crop=1080:608:0:650,scale=480:270:flags=lanczos,tile=4x{len(plan["shots"])}','-q:v','2','-frames:v','1',out/'运镜.jpg')
-def finish(tmp,p,out,readout):
+    return json.loads((folder/'sight.json').read_bytes())
+
+def finish(tmp,p,out,readout,draft=False):
     N=p['N'];span=90 if shutil.disk_usage(tmp).free<900*1024**2 else 180
     pieces=[(j,min(N,j+span)-1) for j in range(0,N,span)]
     def render(r):
@@ -333,9 +356,9 @@ def finish(tmp,p,out,readout):
     level=float(re.findall(r'I:\s*(-?\d+\.\d+)\s*LUFS',audio)[-1])
     ensure(-16<=level<=-12,f"音量不合格，{level} LUFS")
     check_motion(vid,p)
-    target=out/'成片.mp4'
+    target=out/('待审样片.mp4' if draft else '成片.mp4')
     os.replace(vid,target)
-    print(f"成片通过校验，{N} 帧，{level} LUFS。{target}",flush=True)
+    print(f"视频通过技术校验，{N} 帧，{level} LUFS。{target}",flush=True)
 def check_motion(vid,p):
     # Compare half-second samples of the stage only, excluding all outer text.
     n=160*90
@@ -350,7 +373,11 @@ def main():
     parser.add_argument('story',type=Path,nargs='?')
     parser.add_argument('--engine',choices=('auto','chromium','classic'),default='auto')
     parser.add_argument('--out',type=Path)
+    parser.add_argument('--review',type=Path,help='独立审片目录，默认任务下的 预览/审片')
+    parser.add_argument('--draft',action='store_true',help='仅导出待审样片，不代表通过独立审片')
     args=parser.parse_args()
+    if (args.draft or args.review) and args.action!='render':parser.error('审片目录和待审选项仅供 render')
+    if args.draft and args.review:parser.error('待审样片不使用审片结论')
     verify()
     for cmd in ('node','ffmpeg','ffprobe'):
         ensure(shutil.which(cmd),'找不到 '+cmd+'，请按安装说明配置，并重新打开终端。')
@@ -366,7 +393,7 @@ def main():
         return
     if not args.story:parser.error('请提供任务目录中的 film.json')
     story=args.story.resolve()
-    m=json.loads(story.read_text(encoding="utf-8-sig"));validate(m,story.parent,args.action)
+    m=json.loads(story.read_text(encoding="utf-8-sig"));ev=validate(m,story.parent,args.action)
     if args.action=='plan':
         opening.brief(m,story.parent)
         return
@@ -385,15 +412,25 @@ def main():
                 probe_socket.listen(1)
         except PermissionError as e:
             raise ValueError('当前环境不允许本机回环服务。请按平台规则为这条命令申请本机浏览器与 127.0.0.1 端口权限后重试。') from e
-    out=(args.out or story.parent/'出片').resolve()
+    out=(args.out or story.parent/('预览' if args.action=='preview' else '出片')).resolve()
+    if args.action=='preview':ensure(not (out/'审片').exists(),'此轮预览已存在，请换新的 --out 目录以保留审片记录')
+    if args.action=='render':
+        ensure(not (out/'待审样片.mp4').exists(),'待审样片已存在，请换新的 --out 目录')
+        audit=(args.review or story.parent/'预览/审片').resolve()
+        ensure(out!=audit.parent and out!=audit,'请使用独立的成片目录，不覆盖审片材料')
     out.mkdir(parents=True,exist_ok=True)
     if args.action=='render':ensure(not (out/'成片.mp4').exists(),"已有成片。换一个 --out 目录保留旧版。")
     with tempfile.TemporaryDirectory(dir=out,prefix='.render-') as d:
         tmp=Path(d)
         # Asset requests are resolved by the loopback server.
-        p=prep(m,story.parent,tmp,audio_only=args.action=='record')
-        (out/'时间轴.json').write_text(json.dumps(p,ensure_ascii=False,indent=2),encoding='utf-8')
+        p=prep(m,story.parent,tmp,ev,audio_only=args.action=='record')
         mix(tmp,p,story.parent)
+        if args.action!='record':
+            revision=review.version(m,story.parent,p,tmp/'sound.m4a',engine)
+            if args.action=='render' and not args.draft:
+                reviewed=review.judge(audit,revision)
+                review.save(out/'审片意见.json',reviewed)
+        review.save(out/'时间轴.json',p)
         if args.action=='record':
             shutil.copy2(tmp/'sound.m4a',out/'试听.m4a')
             print('原工程旁白和配乐已混合，录音可复用。')
@@ -401,9 +438,12 @@ def main():
         if engine[0]=='webkit':
             run("swiftc","-Onone","-suppress-warnings",DIR/"render.swift","-o",tmp/"render")
         with server(tmp) as port,renderer(tmp,port,engine) as readout:
-            preview(tmp,p,out,readout)
-            print('样图、试听已生成',flush=True)
-            if args.action=='render':finish(tmp,p,out,readout)
+            samples=preview(tmp,p,out,readout)
+            if args.action=='preview':
+                review.packet(out,p,samples,revision)
+            else:
+                if args.draft:print('独审未完成，仅导出待审样片。')
+                finish(tmp,p,out,readout,args.draft)
 if __name__=='__main__':
     try:main()
     except (ValueError,OSError,sp.SubprocessError,KeyError,TypeError) as e:

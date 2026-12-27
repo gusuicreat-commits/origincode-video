@@ -1,4 +1,4 @@
 interface:
   display_name: "中源黑客松 · 统一出片"
-  short_description: "读取项目，自主建模和设计运镜，沿用系列版式、真人情境与专属配音"
+  short_description: "先确认作品名、署名与赛事，按项目建模运镜，独立审片后统一出片"
   default_prompt: "用 $origincode-video 把当前项目做成中源黑客松系列宣传片。"

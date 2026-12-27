@@ -2,7 +2,7 @@
 // No user browser, extension, cloud rendering service or npm installation is involved.
 import {spawn} from 'node:child_process';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {join,basename} from 'node:path';
 import {createInterface} from 'node:readline';
 import {tmpdir} from 'node:os';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -131,6 +131,10 @@ async function capture({send,evaluate}){
       const [dir,spec]=JSON.parse(line);
       const list=frames(spec);
       await batch(dir,list,send,evaluate);
+      if(basename(dir)==='sample'){
+        const metrics=await evaluate('window.inspectFilm()');
+        await writeFile(join(dir,'sight.json'),JSON.stringify(metrics),{flag:'wx'});
+      }
       console.log('OK',list.length);
     }
   }finally{input.close();process.stdin.pause()}

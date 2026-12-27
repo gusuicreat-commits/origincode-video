@@ -73,7 +73,9 @@ function faceText(m,p){
  const c=document.createElement('canvas');c.width=1024;c.height=Math.max(96,Math.min(1024,Math.round(1024*h/w)));
  const g=c.getContext('2d');
  g.fillStyle=['light','ivory','gold'].includes(p.mat||'ivory')?'#11161b':'#fff6ed';
- g.font='600 '+Math.floor(Math.min(.68*c.height,880/[...p.text].length))+'px '+(window.seriesFont||'"PingFang SC"');
+ const fontSize=Math.floor(Math.min(.68*c.height,880/[...p.text].length));
+ g.font='600 '+fontSize+'px '+(window.seriesFont||'"PingFang SC"');
+ m.userData.ink={w:w*Math.min(905,g.measureText(p.text).width)/c.width,h:h*fontSize/c.height,z:d*.5+.002};
  g.textAlign='center';g.textBaseline='middle';g.fillText(p.text,512,c.height*.52,905);
  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
  const f=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false}));
@@ -148,10 +150,10 @@ function modelFrame(o,t,api){
    if(top!==undefined){occupied.push([left,top,w]);api.captions.push([left,top,w,p.caption,px,py]);}
  }
 }
-function screenFrame(o,t,image,api){
+function screenFrame(o,t,image,api,measure=false){
  const aspect=image.naturalWidth/image.naturalHeight,w=aspect<1?2:6.4,h=w/aspect;
  page.scale.set(w,h,1);bezel.scale.set(w+.12,h+.12,1);
- if(tex.image!==image){
+ if(!measure&&tex.image!==image){
    if(tex.image&&(tex.image.naturalWidth!==image.naturalWidth||tex.image.naturalHeight!==image.naturalHeight)){
      tex.dispose();tex=new T.Texture();tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;page.material.map=tex;
    }
@@ -176,4 +178,72 @@ export function render(g,o,image,u,d,index,last){
  grade.uniforms.fade.value=last?c01((d-u)*5):1;
  comp.render();g.drawImage(R.domElement,0,0,1080,608);
  return api;
+}
+
+
+// Preview-only observations use the production meshes, animated parent transforms,
+// actual perspective, and canvas font metrics. Never change the artist's framing.
+const inside=v=>v.z>=-1 && v.z<=1 && Math.abs(v.x)<=1 && Math.abs(v.y)<=1;
+function inkSample(obj,root,ray){
+ const {w,h,z}=obj.userData.ink;
+ const point=(x,y)=>V(x,y,z).applyMatrix4(obj.matrixWorld);
+ const points=[point(-w/2,h/2),point(w/2,h/2),point(w/2,-h/2),point(-w/2,-h/2)].map(v=>v.project(cam));
+ if(!points.every(inside))return 0;
+ const normal=V(0,0,1).transformDirection(obj.matrixWorld);
+ if(normal.dot(cam.position.clone().sub(point(0,0)))<=0)return 0;
+ // Rays stop before the glyph plane. Ignore ancestors that are hidden this frame.
+ const blocked=[-.34,0,.34].filter(k=>{
+   const d=point(w*k,0).sub(cam.position);
+   ray.far=d.length()-.0005;
+   ray.set(cam.position,d.normalize());
+   return ray.intersectObject(root,true).some(({object})=>{
+     if(object===obj||object.parent===obj||object.material.transparent)return false;
+     for(let o=object;o;o=o.parent)if(!o.visible)return false;
+     return true;
+   });
+ }).length;
+ if(blocked>=2)return 0;
+ const height=(a,b)=>Math.hypot(540*(a.x-b.x),304*(a.y-b.y));
+ return Math.round(Math.min(height(points[0],points[3]),height(points[1],points[2])));
+}
+export function inspect(o,last){
+ if(o.kind==='film')return null;
+ const data=[],ray=new T.Raycaster(),frustum=new T.Frustum();
+ for(let j=0;j<=30;j++){
+  const t=j/30,api={};
+  if(o.kind==='screen'){
+   screenFrame(o,t,{naturalWidth:o.screenAspect,naturalHeight:1},api,true);
+   const w=page.scale.x,h=page.scale.y;
+   const corners=[[0,h/2],[0,-h/2],[-w/2,0],[w/2,0]].map(([x,y])=>V(x,y,0).project(cam));
+   const [x,y,portion,yaw,pitch]=sample(o.camera,t,o.curve);
+   // A purposeful reveal of the whole display is different from a close-up slipping off one edge.
+   const gap=Math.max(0,304*(1-corners[0].y),304*(1+corners[1].y),
+                       540*(1+corners[2].x),540*(1-corners[3].x));
+   data.push(portion<.99&&Math.abs(yaw)<8&&Math.abs(pitch)<8?Math.round(gap):0);
+   continue;
+  }
+  modelFrame(o,t,api);
+  const {root,parts}=build(o);
+  frustum.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+  let visible=false,buried=0;
+  const ink={};
+  root.traverseVisible(child=>{
+   if(!child.isMesh||child.material.transparent||child.geometry.drawRange.count===0)return;
+   if(!child.geometry.boundingBox)child.geometry.computeBoundingBox();
+   const box=child.geometry.boundingBox.clone().applyMatrix4(child.matrixWorld);
+   if(box.max.y<0){buried++;return}
+   if(frustum.intersectsBox(box))visible=true;
+  });
+  for(let i=0;i<parts.length;i++){
+   const [p,obj]=parts[i];
+   if(!p.text&&!p.caption)continue;
+   let active=true;
+   for(let v=obj;v;v=v.parent)if(!v.visible)active=false;
+   if(!active)continue;
+   if(p.text)ink['t'+i]=inkSample(obj,root,ray);
+   if(p.caption)ink['c'+i]=!last&&api.captions.some(a=>a[3]===p.caption)?34:0;
+  }
+  data.push({visible,buried,ink});
+ }
+ return data;
 }

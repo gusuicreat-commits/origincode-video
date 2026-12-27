@@ -8,6 +8,9 @@
 body>*,.l>*{position:absolute}.l{inset:0}canvas{display:block}.c{left:0;right:0;text-align:center;white-space:nowrap}
 .badge{display:inline-flex;align-items:center;gap:12px;height:60px;padding:0 24px;border-radius:30px;background:linear-gradient(180deg,#e2b54a,#c48d22);color:#1c1404;font-weight:700;font-size:34px}.badge i{font-style:normal;font-size:24px}
 .foot{font:500 25px var(--mono),monospace;color:#7d8f80;letter-spacing:.08em}
+.host{left:0;right:0;display:flex;justify-content:center;align-items:center;gap:18px;white-space:nowrap;font-size:29px;color:#adbaaf;letter-spacing:.04em}
+.host img{max-width:205px;max-height:58px;object-fit:contain}
+#k5{top:1498px;color:#48504b}#partner{top:1695px}#z5{top:1695px}
 </style><script type="importmap">{"imports":{"three":"./库/three/three.module.js","three/addons/":"./库/three/jsm/"}}</script><style>
 #box{left:0;top:650px;width:1080px;height:608px;overflow:hidden;background:#000}#box>*{position:absolute}#box .t{white-space:nowrap;color:#fff;font-weight:600;letter-spacing:.06em;text-shadow:0 2px 24px #000a}
 .tag{display:flex;align-items:center;gap:12px;font-size:23px!important;font-weight:500!important}.tag{background:#0a0b0dd9;padding:7px 18px 7px 12px;line-height:1.3;text-shadow:none!important}.tag i{width:9px;height:26px;background:#e2131f}
@@ -24,12 +27,12 @@ body>*,.l>*{position:absolute}.l{inset:0}canvas{display:block}.c{left:0;right:0;
  <div class="c" id="sub" style="top:1352px;font-size:47px;font-weight:600;color:#fff;letter-spacing:.01em"></div>
  <div style="left:510px;top:1494px;width:60px;height:4px;background:#62b355"></div>
  <div class="c" style="top:1518px;font-size:41px;font-weight:600;color:#8fd184;letter-spacing:.05em"><span data-bind="features"></span></div>
- <div class="c foot" style="top:1598px">&lt;/&gt; ORIGINCODE HACKATHON · 2026</div></div>
+ <div class="c foot" style="top:1598px"><span data-bind="footer"></span></div></div>
  <div class="l" id="end"><canvas id="ico" width="420" height="480" style="left:330px;top:560px"></canvas><canvas id="word" width="760" height="150" style="left:160px;top:1140px"></canvas>
- <div class="c" id="z1" style="top:1352px;font-size:50px;font-weight:600;color:#fff;letter-spacing:.05em"><span data-bind="sign"></span></div><div class="c" id="z4" style="top:1520px;font-size:34px;color:#cfd8d0;letter-spacing:.06em"><span data-bind="by"></span></div><div class="c foot" id="z2" style="top:1452px">&lt;/&gt; ORIGINCODE HACKATHON · 2026</div><div class="c" id="z3" style="top:1610px;font-size:36px;color:#93a096;letter-spacing:.3em;text-indent:.3em">感谢观看</div></div>
+ <div class="c" id="z1" style="top:1352px;font-size:50px;font-weight:600;color:#fff;letter-spacing:.05em"><span data-bind="sign"></span></div><div class="c" id="z4" style="top:1520px;font-size:34px;color:#cfd8d0;letter-spacing:.06em"><span data-bind="by"></span></div><div class="c foot" id="z2" style="top:1452px"><span data-bind="footer"></span></div><div class="c" id="z3" style="top:1610px;font-size:36px;color:#93a096;letter-spacing:.3em;text-indent:.3em">感谢观看</div></div>
 </div>
 <script type="module">
-import {render} from './studio.js';
+import {render,inspect} from './studio.js';
 const classic=new URLSearchParams(location.search).get('type')==='classic';
 document.documentElement.classList.toggle('classic',classic);
 window.seriesFont=classic?'"PingFang SC"':'SeriesSans';
@@ -39,10 +42,18 @@ if(!classic){
 }
 const cfg=await (await fetch('plan.json')).json();
 const {shots,SUB,HEAD,LEN,BODY,meta}=cfg;
-const bind={...meta,by:meta.author?'作者　'+meta.author:'',title:meta.subtitle?meta.name+' · '+meta.subtitle:meta.name,features:meta.features.join(' • '),sign:meta.subtitle?meta.name+' • '+meta.summary:meta.name};
+const bind={...meta,footer:'</> ORIGINCODE HACKATHON · '+meta.year,by:meta.author?'作者　'+meta.author:'',title:meta.subtitle?meta.name+' · '+meta.subtitle:meta.name,features:meta.features.join(' • '),sign:meta.subtitle?meta.name+' • '+meta.summary:meta.name};
 document.querySelectorAll('[data-bind]').forEach(e=>e.textContent=bind[e.dataset.bind]);
 const $=i=>document.getElementById(i),c01=x=>Math.max(0,Math.min(1,x)),out=x=>1-Math.pow(1-c01(x),4),io=x=>{x=c01(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2};
 const img=async s=>{const m=new Image();m.src=s;await m.decode();return m};
+const hasPartner=!!(meta.organizer||meta.eventLogo);
+if(hasPartner){
+ for(const [parent,id] of [['card','k5'],['top','partner'],['end','z5']]){
+  const el=document.createElement('div');el.className='host';el.id=id;$(parent).append(el);
+  if(meta.eventLogo)el.append(await img('event-logo.png'));
+  if(meta.organizer){const label=document.createElement('span');label.textContent='主办　'+meta.organizer;el.append(label)}
+ }
+}
 const rise=(e,p,d=24)=>{const k=out(p);e.style.opacity=k;e.style.transform=`translateY(${(1-k)*d}px)`};
 // 标志：白底原图抠出来，黑线换成白线，去掉投影
 function icon(m){const c=document.createElement('canvas');c.width=m.naturalWidth;c.height=m.naturalHeight;const g=c.getContext('2d');g.drawImage(m,0,0);const d=g.getImageData(0,0,c.width,c.height),p=d.data;let L=1e9,R=0,A=1e9,B=0;
@@ -123,6 +134,7 @@ async function inner(t){
 }
 
 
+window.inspectFilm=()=>shots.map((shot,i)=>inspect(shot,i===shots.length-1));
 window.LEN=LEN;window.SUBS=SUB;
 window.at=async t=>{const jobs=[];
  const m=io((t-HEAD+.3)/.45);$('main').style.opacity=m;$('logo').style.display=$('card').style.display=m<1?'':'none';
@@ -130,17 +142,21 @@ window.at=async t=>{const jobs=[];
    // 上下用边上的颜色铺开（先缩到几个点再拉大，不留条纹），接缝处慢慢过渡
    const o=document.createElement('canvas');o.width=6;o.height=2;const q=o.getContext('2d');q.imageSmoothingQuality='high';q.drawImage(i,360,60,1200,90,0,0,6,1);q.drawImage(i,360,930,1200,90,0,1,6,1);g.imageSmoothingQuality='high';g.drawImage(o,.5,0,5,2,0,0,1080,1920);
    const c=document.createElement('canvas');c.width=1080;c.height=h;const k=c.getContext('2d');k.drawImage(i,(1080-w)/2,0,w,h);k.globalCompositeOperation='destination-in';const G=k.createLinearGradient(0,0,0,h);G.addColorStop(0,'#0000');G.addColorStop(.3,'#000');G.addColorStop(.72,'#000');G.addColorStop(1,'#0000');k.fillStyle=G;k.fillRect(0,0,1080,h);g.drawImage(c,0,y)}));
-  rise($('k1'),(t-4.75)/.5);rise($('k2'),(t-4.95)/.5);rise($('k4'),(t-5.4)/.5);rise($('k3'),(t-5.2)/.5)}
+  rise($('k1'),(t-4.75)/.5);rise($('k2'),(t-4.95)/.5);rise($('k4'),(t-5.4)/.5);if(hasPartner)rise($('k5'),(t-5.46)/.5);rise($('k3'),(t-5.2)/.5)}
  if(m>0){const e=io((t-BODY)/.5);grid(t,e);$('top').style.opacity=1-e;$('end').style.opacity=e;
   if(e<1){const f=t-HEAD;await inner(Math.max(0,f));
    const z=SUB.find(x=>t>=x.b&&t<x.e&&t<BODY);$('sub').textContent=z?.s??'';if(z)$('sub').style.opacity=out((t-z.b)/.15);
    const p=out((t-HEAD)/.8);$('cor').style.transform=`scale(${1.08-.08*p})`;$('cor').style.opacity=p}
-  if(e>0){const u=t-BODY;$('ico').style.opacity=out((u-.1)/.8);$('ico').style.transform=`scale(${.9+.1*out((u-.1)/1)})`;rise($('word'),(u-.4)/.7);rise($('z1'),(u-.8)/.6);rise($('z2'),(u-1.05)/.6);rise($('z4'),(u-1.25)/.6);rise($('z3'),(u-1.5)/.6)}}
+  if(e>0){const u=t-BODY;$('ico').style.opacity=out((u-.1)/.8);$('ico').style.transform=`scale(${.9+.1*out((u-.1)/1)})`;rise($('word'),(u-.4)/.7);rise($('z1'),(u-.8)/.6);rise($('z2'),(u-1.05)/.6);rise($('z4'),(u-1.25)/.6);if(hasPartner)rise($('z5'),(u-1.4)/.6);rise($('z3'),(u-1.5)/.6)}}
  await Promise.all(jobs);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))};
 await document.fonts.ready;
 const check=(id,w)=>{const span=document.querySelector(id),px=span.getBoundingClientRect().width;if(px>w)throw Error('文字过长 '+id+'，请缩短，实际 '+Math.ceil(px)+' px，上限 '+w)};
 if([...meta.name].length>4)$('k2').style.fontSize='84px';
-check('#z4 span',970);check('#k1 .badge',1000);check('#k2 span',980);check('#k3 span',975);check('#top b',985);check('[data-bind=features]',985);check('[data-bind=sign]',990);
+if(hasPartner)for(const el of document.querySelectorAll('.host')){
+ const width=[...el.children].reduce((w,c)=>w+c.getBoundingClientRect().width,0)+18*(el.children.length-1);
+ if(width>964)throw Error('主办方和标志过宽，请使用确认过的简称');
+}
+check('#k4 span',970);check('#z4 span',970);check('#k1 .badge',1000);check('#k2 span',980);check('#k3 span',975);check('#top b',985);check('[data-bind=features]',985);check('[data-bind=sign]',990);
 const test=$('sub');for(const l of SUB){test.textContent=l.s;if(test.scrollWidth>1080||test.offsetHeight>84)throw Error('字幕太长：'+l.s)}test.textContent='';
 window.ready=1;
 </script>
