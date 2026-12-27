@@ -1,5 +1,7 @@
 # 中源黑客松 · 项目宣传片
 
+[下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.0.0](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.0.0)
+
 Windows 和 Mac 使用同一个 Codex Skill。安装并完成首次配置后，在自己的项目中打开新对话，发这一句话。
 
 > 用 $origincode-video 把当前项目做成中源黑客松系列宣传片。
@@ -17,7 +19,9 @@ Windows 和 Mac 使用同一个 Codex Skill。安装并完成首次配置后，�
 
 ## 2. 安装与自检
 
-有 Git 时执行下面对应平台的一组命令。也可[下载 ZIP](https://github.com/gusuicreat-commits/origincode-video/archive/refs/heads/main.zip)，解压后把含 `SKILL.md` 的目录改名为 `origincode-video`，放入用户目录下的 `.codex/skills`，随后只执行环境检查命令。已有同名手动安装目录时请先将它备份到技能目录外。
+向团队分享时，推荐使用[最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip)。解压后将包含 `SKILL.md` 的 `origincode-video` 文件夹放入用户目录下的 `.codex/skills`，随后只执行对应平台的环境检查命令。已有同名手动安装目录时请先将它备份到技能目录外。
+
+使用 Git 安装时，以下命令从默认分支 `main` 获取当前版本。需要和本次发布保持一致的团队，可以直接下载 [v1.0.0 固定版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.0.0/origincode-video.zip)，也可以在下方的 `git clone` 后加上 `--branch v1.0.0`。
 
 ### Windows · PowerShell
 
@@ -37,7 +41,7 @@ python3 "$S/scripts/film.py" doctor
 
 `doctor` 检查母版、依赖和出图设备，不生成录音、不使用即梦积分。Windows 输出中看 `WebGL 2` 一行确认实际显卡。需要指定显卡时，可先在当前 PowerShell 中运行 `$env:ORIGINCODE_GPU = "5070"`，把示例数字换成自己显卡的型号。实际设备不符时会停下。浏览器装在自定义位置时，将 `ORIGINCODE_BROWSER` 设为可执行文件绝对路径。
 
-通过 Git 安装后运行 `git -C "$HOME/.codex/skills/origincode-video" pull --ff-only` 更新。安装或更新后新开对话。
+已安装的副本不会随 GitHub 发布自动升级。跟随 `main` 的 Git 安装可运行 `git -C "$HOME/.codex/skills/origincode-video" pull --ff-only` 更新。使用 ZIP 安装时重新下载并替换旧目录。固定在标签上的安装会保留所选版本。安装或更新后新开对话。
 
 ## 3. 准备声音和开场
 
