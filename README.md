@@ -2,13 +2,38 @@
 
 [下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.0.0](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.0.0)
 
-Windows 和 Mac 使用同一个 Codex Skill。安装并完成首次配置后，在自己的项目中打开新对话，发这一句话。
+**Codex、Claude Code、Gemini CLI 和 VS Code 中的 GitHub Copilot 都可以按下表配置。** Windows 和 macOS 共用一个安装包。其他 AI Agent 只要能读取 [SKILL.md](SKILL.md)、读写项目文件并运行本地命令，也能按步骤制作。纯聊天助手可以协助写分镜，无法直接在你的电脑上导出视频。
 
-> 用 $origincode-video 把当前项目做成中源黑客松系列宣传片。
+### 复制给 AI 安装
 
-启动后，AI 会先问作品全名、片头片尾作者和顺序，同时请你核对赛事名称、年份与作品类别。支持多人、团队名和明确不署名。已在本次对话给出答案时只补问缺项。可以同时提供一句话简介、主办方名称和专场标志。新开场的积分授权另行核实。
+> 请从 https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip 下载最新版，把完整的 origincode-video 文件夹安装到你支持的个人技能目录，再用 Python 运行安装目录里的 scripts/film.py doctor，告诉我还缺什么。
+
+### 在自己的项目里调用
+
+安装后，在要拍摄的项目目录新开对话，按使用的工具选择一句。下表的 `~` 代表用户主目录。
+
+| 本地 AI Agent | 个人技能目录 | 发给 AI 的一句话 |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/) | `~/.agents/skills/` | 用 `$origincode-video` 把当前项目做成中源黑客松系列宣传片。 |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/` | `/origincode-video 把当前项目做成中源黑客松系列宣传片。` |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `~/.gemini/skills/` 或 `~/.agents/skills/` | 请使用 origincode-video 技能，把当前项目做成中源黑客松系列宣传片。 |
+| [VS Code 中的 GitHub Copilot](https://code.visualstudio.com/docs/agents/reference/agent-skills-reference) | `~/.copilot/skills/` | 在聊天框输入 `/` 选择 `origincode-video`，再输入“把当前项目做成中源黑客松系列宣传片”。 |
+
+已在 `~/.codex/skills/` 安装且 Codex 能识别的用户可继续使用，无需重复安装。Codex 与 Gemini CLI 共用 `~/.agents/skills/` 时只需安装一份。
+
+**如果 Agent 没有技能菜单**，可以把完整文件夹解压到项目根目录，再发送下面这句。
+
+> 请先读取 ./origincode-video/SKILL.md，把它所在的目录作为技能目录，按里面的步骤把当前项目做成中源黑客松系列宣传片。
+
+### 制作前准备
+
+- 准备可运行的项目或真实演示录屏。AI 会先确认作品全名、作者顺序、赛事名称、年份和作品类别，已给出的信息不重复问。支持多人、团队名或不署名。
+- 自动生成真人开场需要 Agent 能操作已登录即梦的浏览器，并由你确认积分用量。也可以按 AI 给的提示词自行生成并提供原片。
+- 首次配音需要[配置原音色和 API](#3-准备声音和开场)。独立审片需要能看图、听音的另一位 AI 或人工审片者。
 
 输出 **70–80 秒的竖屏 MP4**，1080 × 1920，30 fps。赛事片头、真人开场规范、字体、版式、灯光、材质、旁白与音乐保持统一。AI 从项目取材，设计三维造型、空间布局、物体动画和运镜。
+
+**实测范围**　Windows 和 macOS 均已验证渲染。Codex 内的 DeepSeek Max 已实测到独立审片、返工和待审样片导出。Claude Code 已通过技能目录格式校验。其他 Agent 的安装和调用方式按官方文档列出，尚未逐一完成全流程出片测试。
 
 ## 1. 准备环境
 
@@ -19,14 +44,14 @@ Windows 和 Mac 使用同一个 Codex Skill。安装并完成首次配置后，�
 
 ## 2. 安装与自检
 
-向团队分享时，推荐使用[最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip)。解压后将包含 `SKILL.md` 的 `origincode-video` 文件夹放入用户目录下的 `.codex/skills`，随后只执行对应平台的环境检查命令。已有同名手动安装目录时请先将它备份到技能目录外。
+手动安装时，下载[最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip)，将完整的 `origincode-video` 文件夹放入上表对应的个人技能目录。确认目录结构为 `个人技能目录/origincode-video/SKILL.md`，同级保留 `scripts`、`assets`、`references` 和 `series.json`。已有同名手动安装目录时请先将它备份到技能目录外。
 
-使用 Git 安装时，以下命令从默认分支 `main` 获取当前版本。需要和本次发布保持一致的团队，可以直接下载 [v1.0.0 固定版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.0.0/origincode-video.zip)，也可以在下方的 `git clone` 后加上 `--branch v1.0.0`。
+下方命令以 Codex 和 Gemini CLI 共用的 `.agents/skills` 为例。**其他 Agent 按上表修改第一行的安装路径。** 已解压 ZIP 的用户跳过 `git clone` 一行。Git 默认获取 `main` 分支，固定版本可下载 [v1.0.0 安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.0.0/origincode-video.zip)。
 
 ### Windows · PowerShell
 
 ```powershell
-$S = Join-Path $HOME ".codex\skills\origincode-video"
+$S = Join-Path $HOME ".agents\skills\origincode-video"
 git clone https://github.com/gusuicreat-commits/origincode-video.git "$S"
 python -X utf8 "$S\scripts\film.py" doctor
 ```
@@ -34,14 +59,14 @@ python -X utf8 "$S\scripts\film.py" doctor
 ### macOS · 终端
 
 ```sh
-S="$HOME/.codex/skills/origincode-video"
+S="$HOME/.agents/skills/origincode-video"
 git clone https://github.com/gusuicreat-commits/origincode-video.git "$S"
 python3 "$S/scripts/film.py" doctor
 ```
 
 `doctor` 检查母版、依赖和出图设备，不生成录音、不使用即梦积分。Windows 输出中看 `WebGL 2` 一行确认实际显卡。需要指定显卡时，可先在当前 PowerShell 中运行 `$env:ORIGINCODE_GPU = "5070"`，把示例数字换成自己显卡的型号。实际设备不符时会停下。浏览器装在自定义位置时，将 `ORIGINCODE_BROWSER` 设为可执行文件绝对路径。
 
-已安装的副本不会随 GitHub 发布自动升级。跟随 `main` 的 Git 安装可运行 `git -C "$HOME/.codex/skills/origincode-video" pull --ff-only` 更新。使用 ZIP 安装时重新下载并替换旧目录。固定在标签上的安装会保留所选版本。安装或更新后新开对话。
+已安装的副本不会随 GitHub 发布自动升级。跟随 `main` 的 Git 安装可先按上面的第一行把 `S` 设为实际安装路径，再运行 `git -C "$S" pull --ff-only` 更新。使用 ZIP 安装时重新下载并替换旧目录。安装或更新后新开对话。
 
 ## 3. 准备声音和开场
 
@@ -55,7 +80,7 @@ python3 "$S/scripts/film.py" doctor
 
 ## 4. 在自己的项目中制作
 
-尽量保证项目可以运行，或准备清晰的真实演示录屏。发开头那句话，AI 会核对功能、选材、写分镜、建模、预览并导出到新的本地目录。已有内容有效的同项目成片时，默认复用真人开场和原声，重新设计画面。
+使用[对应 Agent 的调用方式](#在自己的项目里调用)启动制作。AI 会核对功能、选材、写分镜、建模、预览并导出到新的本地目录。已有内容有效的同项目成片时，默认复用真人开场和原声，重新设计画面。
 
 ### 确认署名和场次
 
