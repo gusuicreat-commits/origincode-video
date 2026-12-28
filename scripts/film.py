@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Series renderer. User-confirmed credits and event settings live in the job."""
 from pathlib import Path
-import argparse, concurrent.futures, contextlib, functools, hashlib, http.server, json, math, os
+import argparse, contextlib, functools, hashlib, http.server, json, math, os
 import re, shutil, socket, subprocess as sp, sys, tempfile, threading, wave
 sys.dont_write_bytecode=True
 from voice import generate
-import opening, design, camera_review, device, credits, review
+import opening, design, camera_review, device, credits, review, shotcache, render_node
 
 DIR=Path(__file__).resolve().parent
 ASSETS=DIR.parent/"assets"
@@ -75,7 +75,7 @@ def validate(m,base,action):
         reuse=json.loads((base/'复用.json').read_text(encoding='utf-8-sig'))
         ensure(reuse['name']==m['name'] and reuse['opening']==m['opening'] and
                reuse['lines']==[x.get('say') if isinstance(x,dict) else None for x in shots],
-               '重拍沿用已核对的原声与开场。请保留镜头数量、旁白和 opening，改稿请另建新任务。')
+               '离线重拍须保留片名、镜头数量、旁白和 opening。改稿请从原任务用 retake.py --revise 另建新任务。')
     for i,o in enumerate(shots):
         try:
             ensure(isinstance(o,dict),"需填写镜头对象")
@@ -151,11 +151,14 @@ def validate(m,base,action):
     return ev
 
 
+def subtitle_lines(items):
+    return [re.sub(' +',' ',re.sub(r'[，。？！、,.!？?：；…“”‘’]',' ',line)).strip() for o in items for line in o["say"]]
+
 def captions(p,o,t,d):
     # Prefer actual pauses. Fall back to proportional boundaries for continuous speech.
     msg=run('ffmpeg','-hide_banner','-nostats','-i',p,'-af','silencedetect=noise=-37dB:d=0.08','-f','null','-')
     gaps=[(float(a)+float(b))*.5 for a,b in re.findall(r'silence_start: ([0-9.]+).*?silence_end: ([0-9.]+)',msg,re.S)]
-    lines=[re.sub(' +',' ',re.sub(r'[，。？！、,.!？?：；…“”‘’]',' ',line)).strip() for line in o["say"]]
+    lines=subtitle_lines([o])
     points=[0.0]
     for j in range(len(lines)-1):
         expected=d*len(''.join(lines[:j+1]))/len(''.join(lines))
@@ -167,10 +170,25 @@ def captions(p,o,t,d):
         points=[0.0]+o['subtitleAt']
     points.append(d+.15)
     return [dict(b=t+points[i],e=t+points[i+1],s=z) for i,z in enumerate(lines)]
-def prep(m,base,tmp,ev,audio_only=False):
+def prepare_clip(src,tmp,i,s,clip,box):
+    crop=''
+    if box:
+        x,y,w,h=box
+        crop=f'crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},'
+    n=round(s['d']*30);a,b=clip;want=n+(26 if i==0 else 0)
+    speed=want/30/(b-a)
+    ensure(.45<=speed<=1.65,f"镜头 {i+1} 素材长 {b-a:.2f} 秒，允许 {math.ceil(want/30/1.65*100)/100:.2f} 至 {math.floor(want/30/.45*100)/100:.2f} 秒，建议选约 {want/30:.1f} 秒的一段")
+    path=tmp/'media'/str(i);path.mkdir(parents=True)
+    geom="scale=1080:608:force_original_aspect_ratio=increase,crop=1080:608" if s['kind']=='film' else "scale='min(1920,iw)':-2"
+    ff('-ss',a,'-t',b-a,'-i',src,'-an','-vf',f"setpts=(PTS-STARTPTS)*{speed},fps=30,{crop}{geom}",'-frames:v',want,'-q:v','2',path/'%04d.jpg')
+    frames=len(list(path.glob("*.jpg")))
+    ensure(frames>=want-5,f"镜头 {i+1} 可用帧不足")
+    return frames
+
+def prep(m,base,tmp,ev,audio_only=False,voice_limit=0):
     items=m["shots"]
     remake=(base/'复用.json')
-    raw=generate(items,base/".live",record=audio_only and not remake.exists())
+    raw=generate(items,base/".live",record=audio_only and not remake.exists(),limit=voice_limit)
     lens=[float(probe(p)['format']['duration']) for p in raw]
     ensure(all(.75<s<12 for s in lens),"有一段旁白时长异常，请检查音频")
     leads=[1.25]+[.45]*(len(raw)-1)
@@ -200,14 +218,7 @@ def prep(m,base,tmp,ev,audio_only=False):
                 box=o.get('crop',[0,0,1,1])
                 s['screenAspect']=v['width']*box[2]/(v['height']*box[3])
             if 'clip' in o:
-                a,b=o['clip'];want=n+(26 if i==0 else 0)
-                speed=want/30/(b-a)
-                ensure(.45<=speed<=1.65,f"镜头 {i+1} 素材长 {b-a:.2f} 秒，允许 {math.ceil(want/30/1.65*100)/100:.2f} 至 {math.floor(want/30/.45*100)/100:.2f} 秒，建议选约 {want/30:.1f} 秒的一段")
-                path=tmp/'media'/str(i);path.mkdir(parents=True)
-                geom="scale=1080:608:force_original_aspect_ratio=increase,crop=1080:608" if s['kind']=='film' else "scale='min(1920,iw)':-2"
-                ff('-ss',a,'-t',b-a,'-i',src,'-an','-vf',f"setpts=(PTS-STARTPTS)*{speed},fps=30,{crop}{geom}",'-frames:v',want,'-q:v','2',path/'%04d.jpg')
-                s['frames']=len(list(path.glob("*.jpg")))
-                ensure(s['frames']>=want-5,f"镜头 {i+1} 可用帧不足")
+                s['frames']=prepare_clip(src,tmp,i,s,o['clip'],o.get('crop'))
             else:
                 s['still']='p%d.png'%i
                 ff('-i',src,'-map_metadata','-1','-frames:v','1','-vf',crop+"scale='min(2560,iw)':-2",tmp/s['still'])
@@ -308,6 +319,8 @@ def renderer(tmp,port,engine):
             info=proc.stdout.readline().strip()
             ensure(info.startswith('WebGL 2:'),info or '浏览器启动失败')
             print(info,flush=True)
+            readout.gpu=info
+            readout.version=Path(engine[1]).stat().st_mtime_ns
             yield readout
         finally:
             with contextlib.suppress(BrokenPipeError,OSError):proc.stdin.close()
@@ -316,37 +329,12 @@ def renderer(tmp,port,engine):
                 proc.kill()
                 proc.wait()
         ensure(proc.returncode==0,'浏览器退出异常 '+proc.stdout.read()[-450:])
-def preview(tmp,plan,out,readout):
-    pos=[2.5,6.34,*[HEAD+o['a']+o['d']*p for o in plan['shots'] for p in (.36,.8)],plan['BODY']-1.3,plan['LEN']-1.5]
-    folder=tmp/'sample'
-    readout(folder,','.join(str(round(t*30)) for t in pos))
-    for i,f in enumerate(sorted(folder.glob('*.jpg'))):f.rename(folder/f's{i:02d}.jpg')
-    ff('-i',folder/'s%02d.jpg','-vf',f'scale=324:576,tile=5x{math.ceil(len(pos)/5)}','-q:v','2','-frames:v','1',out/'样图.jpg')
-    shutil.copy2(tmp/'sound.m4a',out/'试听.m4a')
-    # Stage only, one row per shot. Show early, middle, action and end poses.
-    frames=[round((HEAD+o['a']+o['d']*p)*30) for o in plan['shots'] for p in (.10,.40,.70,.90)]
-    poses=tmp/'poses'
-    readout(poses,','.join(map(str,frames)))
-    for i,f in enumerate(sorted(poses.glob('*.jpg'))):f.rename(poses/f'k{i:02d}.jpg')
-    ff('-i',poses/'k%02d.jpg','-vf',f'crop=1080:608:0:650,scale=480:270:flags=lanczos,tile=4x{len(plan["shots"])}','-q:v','2','-frames:v','1',out/'运镜.jpg')
-    return json.loads((folder/'sight.json').read_bytes())
-
-def finish(tmp,p,out,readout,draft=False):
-    N=p['N'];span=90 if shutil.disk_usage(tmp).free<900*1024**2 else 180
-    pieces=[(j,min(N,j+span)-1) for j in range(0,N,span)]
-    def render(r):
-        n,end=r;folder=tmp/f'frames{n}'
-        readout(folder,f'{n}-{end}')
-        ensure(len(list(folder.glob("*.jpg")))==end-n+1,'出图缺帧')
-        ff('-framerate',30,'-start_number',n,'-i',folder/'%05d.jpg','-c:v','libx264','-threads',4,'-preset','medium','-crf',17,'-pix_fmt','yuv420p',tmp/f'seg{n}.mp4')
-        shutil.rmtree(folder)
-        print(f"画面 {n} 至 {end} / {N}",flush=True)
-    workers=1 if shutil.disk_usage(tmp).free<280*1024**2 else 2
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:list(pool.map(render,pieces))
-    (tmp/'list.txt').write_text(''.join(f"file 'seg{n}.mp4'\n" for n,_ in pieces),encoding='utf-8')
+def finish(tmp,p,out,cache,stats):
+    N=p['N']
+    shotcache.assemble(tmp,cache,stats)
     if (tmp/'media').is_dir() and not (tmp/'media').is_symlink():shutil.rmtree(tmp/'media')
     ff('-f','concat','-safe',0,'-i','list.txt','-i','sound.m4a','-map','0:v','-map','1:a','-c','copy','-movflags','+faststart','master.mp4',cwd=tmp)
-    for n,_ in pieces:(tmp/f'seg{n}.mp4').unlink()
+    for segment in tmp.glob('seg*.mp4'):segment.unlink()
     vid=tmp/'master.mp4'
     streams=probe(vid)['streams'];v,a=streams
     ensure((v['width'],v['height'],v['r_frame_rate'],v['codec_name'],a['codec_name'])==(1080,1920,'30/1','h264','aac'),"输出规格不符")
@@ -356,7 +344,7 @@ def finish(tmp,p,out,readout,draft=False):
     level=float(re.findall(r'I:\s*(-?\d+\.\d+)\s*LUFS',audio)[-1])
     ensure(-16<=level<=-12,f"音量不合格，{level} LUFS")
     check_motion(vid,p)
-    target=out/('待审样片.mp4' if draft else '成片.mp4')
+    target=out/'待审样片.mp4'
     os.replace(vid,target)
     print(f"视频通过技术校验，{N} 帧，{level} LUFS。{target}",flush=True)
 def check_motion(vid,p):
@@ -369,22 +357,30 @@ def check_motion(vid,p):
     print(f'主体每半秒采样，近静止 {frozen}/{len(scores)}',flush=True)
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['doctor','plan','record','bind','check','preview','render'])
+    parser.add_argument('action',choices=['doctor','plan','record','bind','check','proof','preview','render','purge'])
     parser.add_argument('story',type=Path,nargs='?')
     parser.add_argument('--engine',choices=('auto','chromium','classic'),default='auto')
     parser.add_argument('--out',type=Path)
     parser.add_argument('--review',type=Path,help='独立审片目录，默认任务下的 预览/审片')
     parser.add_argument('--draft',action='store_true',help='仅导出待审样片，不代表通过独立审片')
+    parser.add_argument('--approve-voice',type=int,default=0,metavar='N',help='仅 record，用户明确允许本次新录或补录的段数上限，默认 0')
     args=parser.parse_args()
+    if not 0<=args.approve_voice<=12 or (args.approve_voice and args.action!='record'):
+        parser.error('配音授权只用于 record，按本次剩余授权填写 0 至 12 段')
     if (args.draft or args.review) and args.action!='render':parser.error('审片目录和待审选项仅供 render')
     if args.draft and args.review:parser.error('待审样片不使用审片结论')
     verify()
     for cmd in ('node','ffmpeg','ffprobe'):
         ensure(shutil.which(cmd),'找不到 '+cmd+'，请按安装说明配置，并重新打开终端。')
+    config=render_node.config(args.story.resolve().parent if args.story else Path.cwd())
+    if not config and args.story and args.action in ('proof','preview','render'):
+        ensure(not render_node.config(Path.cwd()),'当前项目已绑定专用显卡，请在项目内建立任务，避免切换设备')
     if args.action=='doctor':
         print('母版校验通过。Python',sys.version.split()[0],'Node',run('node','-v').strip(),
               run('ffmpeg','-version').splitlines()[0].split(' Copyright')[0],flush=True)
         ensure('libx264' in run('ffmpeg','-hide_banner','-encoders'),'当前 FFmpeg 缺少 libx264，请安装完整版')
+        if config:
+            return render_node.dispatch(config,'doctor')
         pick=device.select(args.engine)
         if pick[0]=='chromium':
             print('浏览器',Path(pick[1]).name,flush=True)
@@ -393,16 +389,38 @@ def main():
         return
     if not args.story:parser.error('请提供任务目录中的 film.json')
     story=args.story.resolve()
+    if args.action=='purge':
+        ensure(story.name=='film.json' and story.is_file(),'请指定本任务的 film.json')
+        cache=story.parent/'.ocv-render'
+        if config:render_node.dispatch(config,'purge',base=story.parent)
+        if cache.exists():
+            ensure(not cache.is_symlink() and (cache/'.owner').read_text('ascii')=='ocv-1','只能清理本程序建立的本任务渲染缓存')
+            shutil.rmtree(cache)
+        print('已清理本任务渲染缓存，保留源素材、样片和审片包。')
+        return
     m=json.loads(story.read_text(encoding="utf-8-sig"));ev=validate(m,story.parent,args.action)
     if args.action=='plan':
         opening.brief(m,story.parent)
+        folder=story.parent/'.live'
+        if not folder.is_dir():
+            print(f"未发现录音目录，共 {len(m['shots'])} 段。先核对可复用录音与本片配音授权。")
+        else:
+            try:
+                generate(m['shots'],folder)
+                print('原声缓存匹配，无需重新录音。')
+            except ValueError as e:
+                print('配音需核对：',e,'如需新录或补录，先核对本次剩余授权。')
+        print('plan 只检查分镜。开场已绑定、录音已齐备后再运行 check。')
         return
     if args.action=='bind':return
     if args.action=='check':
         generate(m['shots'],story.parent/'.live')
         print("原工程声轨齐备，AI 开场视频对应，母版校验通过。")
         return
-    if args.action in ('preview','render'):
+    if config and args.action in ('proof','preview','render'):
+        ensure(args.engine!='classic','已指定远端 GPU，不能改用本地 classic')
+        engine=('chromium','remote')
+    elif args.action in ('proof','preview','render'):
         engine=device.select(args.engine)
         print('出图引擎：',engine[0],Path(engine[1]).name,flush=True)
         # Check loopback permission before preparing frame batches.
@@ -412,8 +430,8 @@ def main():
                 probe_socket.listen(1)
         except PermissionError as e:
             raise ValueError('当前环境不允许本机回环服务。请按平台规则为这条命令申请本机浏览器与 127.0.0.1 端口权限后重试。') from e
-    out=(args.out or story.parent/('预览' if args.action=='preview' else '出片')).resolve()
-    if args.action=='preview':ensure(not (out/'审片').exists(),'此轮预览已存在，请换新的 --out 目录以保留审片记录')
+    out=(args.out or story.parent/{'preview':'预览','proof':'快检','record':'声音'}.get(args.action,'出片')).resolve()
+    if args.action in ('preview','proof'):ensure(not any((out/f).exists() for f in ('审片','待审样片.mp4','成片.mp4')),'此轮预览已存在，请换新的 --out 目录以保留审片记录')
     if args.action=='render':
         ensure(not (out/'待审样片.mp4').exists(),'待审样片已存在，请换新的 --out 目录')
         audit=(args.review or story.parent/'预览/审片').resolve()
@@ -423,29 +441,50 @@ def main():
     with tempfile.TemporaryDirectory(dir=out,prefix='.render-') as d:
         tmp=Path(d)
         # Asset requests are resolved by the loopback server.
-        p=prep(m,story.parent,tmp,ev,audio_only=args.action=='record')
-        mix(tmp,p,story.parent)
-        if args.action!='record':
+        p=prep(m,story.parent,tmp,ev,audio_only=args.action=='record',voice_limit=args.approve_voice)
+        if args.action!='proof':
+            mix(tmp,p,story.parent)
+        if args.action not in ('record','proof'):
             revision=review.version(m,story.parent,p,tmp/'sound.m4a',engine)
             if args.action=='render' and not args.draft:
-                reviewed=review.judge(audit,revision)
-                review.save(out/'审片意见.json',reviewed)
+                review.release(audit,out,tmp,revision,tmp/'sound.m4a')
+                review.save(out/'时间轴.json',p)
+                return
         review.save(out/'时间轴.json',p)
         if args.action=='record':
             shutil.copy2(tmp/'sound.m4a',out/'试听.m4a')
             print('原工程旁白和配乐已混合，录音可复用。')
             return
-        if engine[0]=='webkit':
-            run("swiftc","-Onone","-suppress-warnings",DIR/"render.swift","-o",tmp/"render")
-        with server(tmp) as port,renderer(tmp,port,engine) as readout:
-            samples=preview(tmp,p,out,readout)
-            if args.action=='preview':
-                review.packet(out,p,samples,revision)
-            else:
-                if args.draft:print('独审未完成，仅导出待审样片。')
-                finish(tmp,p,out,readout,args.draft)
+        cache=story.parent/'.ocv-render'
+        ensure(not cache.is_symlink(),'渲染缓存目录不能是链接')
+        if not cache.exists():
+            cache.mkdir()
+            (cache/'.owner').write_text('ocv-1',encoding='ascii')
+        ensure((cache/'.owner').read_text('ascii')=='ocv-1','本任务的缓存目录已被占用')
+        paths,media=render_node.media_inputs(m,story.parent,p,tmp)
+        quick=args.action=='proof'
+        if config:
+            samples,stats=render_node.dispatch(config,'proof' if quick else 'preview',
+                                               story.parent,tmp,p,cache,media,paths)
+        else:
+            samples,stats=shotcache.render(sys.modules[__name__],tmp,p,cache,media,engine,quick,lambda *_:None)
+        for name in render_node.BOARDS:
+            shutil.copyfile(tmp/name,out/name)
+        if not quick:shutil.copyfile(tmp/'sound.m4a',out/'试听.m4a')
+        review.save(out/'渲染记录.json',stats)
+        if quick:
+            review.diagnose(p,samples,out)
+            print('快检完成。只改实际影响理解的问题，提醒值不是及格线。自检完成后再运行 preview 送审。')
+            return
+        finish(tmp,p,out,cache,stats)
+        if args.action=='preview':
+            review.detail_boards(out,p,ff)
+            review.packet(out,p,samples,revision)
+        else:print('独审未完成，仅导出待审样片。')
 if __name__=='__main__':
     try:main()
+    except (review.Rework,review.Pending) as e:
+        print(str(e),file=sys.stderr);sys.exit(2 if isinstance(e,review.Rework) else 3)
     except (ValueError,OSError,sp.SubprocessError,KeyError,TypeError) as e:
         print("请修正："+str(e),file=sys.stderr);sys.exit(1)
 

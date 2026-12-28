@@ -4,12 +4,22 @@ import hashlib
 import itertools
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-EVIDENCE = ('样图.jpg', '运镜.jpg', '试听.m4a', '审片单.json', '审片说明.md')
+MEDIA = ('样图.jpg', '运镜.jpg', '试听.m4a', '细节上.jpg', '细节下.jpg', '待审样片.mp4')
+EVIDENCE = MEDIA + ('审片单.json', '审片说明.md')
 REPLY = '审片意见.json'
+
+
+class Pending(ValueError):
+    """Evidence unavailable. No automatic rework or final release."""
+
+
+class Rework(ValueError):
+    """Specific defects reported, even if other checks remain pending."""
 
 
 def digest(path):
@@ -89,15 +99,39 @@ def observations(shot, samples, subtitles=(), start=0):
     return notes, hard
 
 
+def diagnose(plan,samples,out):
+    rows=[]
+    need(len(samples)==len(plan['shots']),'取景检测数据不完整')
+    for i,(shot,data) in enumerate(zip(plan['shots'],samples),1):
+        notes,hard=observations(shot,data,plan['SUB'],plan['HEAD']+shot['a'])
+        if hard or notes:
+            rows.append({'镜号':i,'提醒':notes,'必须修复':hard})
+            for msg in hard+notes:
+                print(f'镜头 {i} '+('必须修复' if msg in hard else '仅供复核')+'：'+msg)
+    save(out/'快检.json',rows)
+
+
+def detail_boards(out,plan,ff):
+    """Two images, two readable action instants per shot, decoded from the actual draft."""
+    half=(len(plan['shots'])+1)//2
+    for index,name in enumerate(('细节上.jpg','细节下.jpg')):
+        items=plan['shots'][index*half:(index+1)*half]
+        frames=[round((plan['HEAD']+s['a']+s['d']*r)*30) for s in items for r in (.50,.94)]
+        select='+'.join(f'eq(n\\,{n})' for n in frames)
+        ff('-i',out/'待审样片.mp4','-an','-vf',f'select={select},crop=1080:608:0:650,scale=720:406:flags=lanczos,tile=2x{len(items)}',
+           '-frames:v','1','-q:v','2',out/name)
+
+
 def packet(out, plan, samples, revision):
     dest = out/'审片'
     dest.mkdir(exist_ok=False)
-    for file in EVIDENCE[:3]:
+    for file in MEDIA:
         shutil.copyfile(out/file, dest/file)
     shutil.copyfile(ROOT/'references/reviewer.md',dest/'审片说明.md')
     meta = plan['meta']
-    form = {'类型':'', '片头片尾':'', '试听':'', '逐镜':[]}
-    card = {'工程指纹':revision, '片名':meta['name'], '作者':meta.get('author','不署名'),
+    form = {'类型':'', '片头片尾':'', '听审':'', '试听':'', '连续播放':'', '播放观察':'', '逐镜':[]}
+    half=(len(samples)+1)//2
+    card = {'工程指纹':revision, '细节图':f'上图第 1–{half} 镜，下图第 {half+1}–{len(samples)} 镜。每行中段、收尾。', '片名':meta['name'], '作者':meta.get('author','不署名'),
             '赛事':meta['badge'], '年份':meta['year'], '主办方':meta['organizer'],
             '标志':bool(meta['eventLogo']), '模拟':meta['simulated'], '逐镜':[]}
     need(len(samples)==len(plan['shots']), '逐镜检查数量不符')
@@ -110,11 +144,17 @@ def packet(out, plan, samples, revision):
             print(f'镜头 {i} 画面复核：{msg}')
         card['逐镜'].append({'镜号':i,'类型':shot['kind'],'起':round(a,3),'止':round(b,3),
                               '字幕':lines,'提醒':notes,'必须修复':hard})
-        form['逐镜'].append({'镜号':i,'秒':None,'结论':'','所见':'','修改':''})
+        form['逐镜'].append({'镜号':i,'秒':round(round((a+shot['d']*.50)*30)/30,3),'结论':'','所见':'','修改':''})
     save(dest/'审片单.json',card)
     form['版本'] = key([digest(dest/f) for f in EVIDENCE])
     save(dest/'空表.json',form)
-    print(f'请交独立审片者逐镜看图、听音并填写意见：{dest}')
+    print(f'请交独立审片者逐镜看图、听音并连续观看样片。未核验的项目填待核验。目录 {dest}')
+
+
+def evidence(folder):
+    for f in EVIDENCE:
+        need((folder/f).is_file() and not (folder/f).is_symlink(), f'缺少审片材料 {f}，请重新预览')
+    return key([digest(folder/f) for f in EVIDENCE])
 
 
 def judge(folder, expected=None):
@@ -127,24 +167,58 @@ def judge(folder, expected=None):
     card, reply = load('审片单.json'), load(REPLY)
     need(isinstance(card,dict) and isinstance(reply,dict),'请使用空表结构填写')
     need(expected is None or card.get('工程指纹')==expected, '分镜、署名、赛事、素材、音轨或引擎有变，请重新预览并独立复审')
-    need(reply.get('版本')==key([digest(folder/f) for f in EVIDENCE]), '审片意见与当前样图、运镜、试听或审片单不匹配，请重新审片')
+    need(reply.get('版本')==evidence(folder), '审片意见与当前样片、样图、运镜、试听或审片单不匹配，请重新审片')
     need(reply.get('类型') in ('独立AI','独立人工'), '请交另一位 AI 或独立人工审片，不能把自检写成独审')
-    need(words(reply.get('试听')) and words(reply.get('片头片尾')), '请实际听音并核对片头片尾，分别写下观察结果')
+    need(words(reply.get('片头片尾')), '请写明片头片尾的核对结果或缺口')
+    pending, fixes = [], []
+    for field,detail in [('听审','试听'),('连续播放','播放观察')]:
+        status, note = reply.get(field), reply.get(detail)
+        need(status in ('通过','待核验','返工') and words(note),f'{field}填通过、待核验或返工，{detail}写具体依据或能力缺口')
+        if status=='待核验':
+            pending.append(f'{field}：{note}')
+        elif status=='返工':
+            fixes.append(f'{field}：{note}')
+        else:
+            # Reject contradictory self-reports. Text cannot prove sensory access.
+            negative = (r'(?:无法|尚未|不能|未能|不具备|没有|未)(?:实际|直接|完整|连续|原速|进行|做过|做|经|全程|人工|逐句|亲自|真实|正常|对音频){0,4}'
+                        r'(?:听(?:到(?:声音|音频|旁白|台词)|审|音|过|取|清|完)|播放|观看|核实|核验|验证|感知|收听|审听|试听)'
+                        r'|听不到(?:声音|音频|台词|旁白|任何)|看不到连续|待核验|仅[凭用靠据]?(?:做了)?(?:转写|抽帧|波形|字幕|识别|静帧|采样|ASR)')
+            need(not re.search(negative,note,re.I),f'{field}与{detail}不符，不能确认请填待核验')
     rows = reply.get('逐镜')
     need(isinstance(rows,list) and len(rows)==len(card['逐镜']) and 8<=len(rows)<=12, '审片意见漏镜或重复，请逐镜填全')
-    fixes = []
     for i,(shot,row) in enumerate(zip(card['逐镜'],rows),1):
         need(isinstance(row,dict) and type(row.get('镜号')) is int and shot['镜号']==row['镜号']==i, f'请按顺序填写镜头 {i}')
         t = row.get('秒')
         need(type(t) in (int,float) and shot['起']<=t<shot['止'], f'镜头 {i} 请填写本镜内的全片秒数')
-        need(row.get('结论') in ('通过','返工') and words(row.get('所见')),f'镜头 {i} 请填通过或返工，并写下具体画面依据')
+        need(row.get('结论') in ('通过','待核验','返工') and words(row.get('所见')),f'镜头 {i} 请填通过、待核验或返工，并写下具体画面依据或缺口')
         fixes.extend(f'镜头 {i}：{msg}' for msg in shot['必须修复'])
-        if row['结论']=='返工':
+        if row['结论']=='待核验':
+            pending.append(f"镜头 {i}：{row['所见']}")
+        elif row['结论']=='返工':
             need(words(row.get('修改')), f'镜头 {i} 请写明如何修改')
             fixes.append(f"镜头 {i}，{t} 秒：{row['所见']} → {row['修改']}")
-    need(not fixes, '需返工，修正后请重新预览与复审：\n'+'\n'.join(fixes))
+    missing = '\n待核验（不算返工）\n'+'\n'.join(pending) if pending else ''
+    if fixes:
+        raise Rework('需返工，仅修正具体问题后重新预览与复审\n'+'\n'.join(fixes)+missing)
+    if pending:
+        raise Pending('只交待审样片和审片包。请补核同一版本，无需重制。'+missing)
     print(f"{reply['类型']}审片通过，共 {len(rows)} 镜。")
     return reply
+
+
+def release(folder, out, tmp, expected, audio):
+    reply=judge(folder,expected)
+    need(digest(folder/'试听.m4a')==digest(audio),'混音与本轮工程不匹配，请重新预览')
+    # Do not regenerate different frames after approval. Publish the exact audited bytes.
+    for file in MEDIA:
+        shutil.copyfile(folder/file,tmp/file)
+    need(reply['版本']==key([digest((tmp if f in MEDIA else folder)/f) for f in EVIDENCE]),
+         '审片文件在导出时发生变化，请复核')
+    for file in MEDIA[:-1]:
+        (tmp/file).replace(out/file)
+    save(out/'审片意见.json',reply)
+    (tmp/'待审样片.mp4').replace(out/'成片.mp4')
+    print('已原样导出独审通过的视频，文件校验一致。',out/'成片.mp4')
 
 
 if __name__=='__main__':
@@ -152,5 +226,8 @@ if __name__=='__main__':
     ap.add_argument('folder',type=Path)
     try:
         judge(ap.parse_args().folder)
+    except (Rework,Pending) as exc:
+        print(str(exc),file=sys.stderr)
+        sys.exit(2 if isinstance(exc,Rework) else 3)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         sys.exit('请修正：'+str(exc))

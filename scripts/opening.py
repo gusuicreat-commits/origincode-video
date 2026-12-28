@@ -14,15 +14,20 @@ def digest(b):return hashlib.sha256(b).hexdigest()
 def brief(m,base):
     text=prompt(m)
     (base/'开场提示词.txt').write_text(text,encoding='utf8')
-    print('已写好开场提示词。使用即梦视频模型 1.0，文字生成视频，横屏 16:9、720P、5 秒、1 条。')
     if (base/'开场.mp4').exists():
-        print('检测到开场.mp4。先检查任务状态，禁止重复生成。')
+        try:
+            check(m,base)
+            print('开场原片与记录匹配，直接复用，无需生成或重复绑定。')
+        except ValueError as exc:
+            print('已有开场，请核对来源和绑定，勿重复提交。',exc)
+    else:
+        print('缺少开场，已写好开场提示词。先核对下载与生成记录，确需生成时按入口授权规则处理。')
     return text
 
 def check(m,base,bind=False):
     src=base/'开场.mp4'
     if not src.is_file() or src.is_symlink():
-        raise ValueError('缺少开场.mp4。按真人开场流程生成、下载，再运行 bind。')
+        raise ValueError('缺少开场.mp4。先核对已有结果，按真人开场流程取得原片，再运行 bind。')
     q=sp.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_entries',
                        'stream=width,height,duration:format=duration','-of','json',src])
     info=json.loads(q)

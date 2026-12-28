@@ -16,7 +16,9 @@ def digest(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def generate(items, folder, record=False, index=False):
+def generate(items, folder, record=False, index=False, limit=0):
+    if type(limit) is not int or not 0 <= limit <= 12 or (limit and not record):
+        raise ValueError('仅 record 可传入本次配音授权上限，范围为 0 至 12 段')
     if folder.is_symlink():
         raise ValueError("配音目录请用任务目录内的普通文件夹")
     lines = [''.join(s['say']) for s in items]
@@ -41,7 +43,7 @@ def generate(items, folder, record=False, index=False):
             out.append(p)
     else:
         # Only the original voice client may record or create the initial transfer index.
-        args = ['node', LIVE, 'record' if record else 'cached', folder]
+        args = ['node', LIVE, 'record' if record else 'cached', folder, str(limit)]
         proc = sp.run(args, input=payload, stdout=sp.PIPE, timeout=420)
         if proc.returncode:
             raise ValueError('原工程的配音流程未完成，请按上方提示处理。保留 .live 以便续录。')

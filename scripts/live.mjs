@@ -44,9 +44,9 @@ function exportClip(dest,body){
   return b.length/(2*RATE)
 }
 async function main(){
-  const [, ,mode,rawDir]=process.argv;
+  const [, ,mode,rawDir,authorized='0']=process.argv;
   if(!['record','cached','doctor'].includes(mode))throw Error('使用 film.py record 准备配音。');
-  configure(mode!=='cached');
+  configure(mode==='doctor');
   if(mode==='doctor'){console.log('配音设置已找到，尚未连接服务。');return}
   const dir=resolve(rawDir), all=JSON.parse(readFileSync(0,'utf8'));
   if(!Array.isArray(all)||all.length<8||all.length>12||!all.every(l=>typeof l==='string'&&l.length<=85&&clean(l)))throw Error('需要 8 至 12 段旁白。');
@@ -58,7 +58,11 @@ async function main(){
   const pending=files.map((file,i)=>existsSync(file)?-1:i).filter(i=>i>=0);
   const done=()=>process.stdout.write(JSON.stringify(files)+'\n');
   if(!pending.length)return done();
-  if(mode==='cached')throw Error('镜头 '+pending.map(i=>i+1).join('、')+' 缺少原声缓存。先运行 film.py record，预览和出片不会触发用量。');
+  const need='镜头 '+pending.map(i=>i+1).join('、')+' 共缺 '+pending.length+' 段原声。';
+  if(mode==='cached')throw Error(need+'预览和出片不会触发用量。');
+  if(!/^(?:[0-9]|1[0-2])$/.test(authorized)||pending.length>Number(authorized))
+    throw Error(need+'本次配音授权不足，未连接服务。确认剩余授权后用 record --approve-voice N。');
+  configure(true);
   mkdirSync(dir,{recursive:true,mode:0o700});
   let fault='',take=null;
   const ws=new WebSocket('wss://api.openai.com/v1/live/sessions',{headers:{Authorization:'Bearer '+key}});

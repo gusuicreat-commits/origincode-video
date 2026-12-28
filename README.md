@@ -1,6 +1,6 @@
 # 中源黑客松 · 项目宣传片
 
-[下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.0.0](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.0.0)
+[下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.1.0](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.1.0)
 
 **Codex、Claude Code、Gemini CLI 和 VS Code 中的 GitHub Copilot 都可以按下表配置。** Windows 和 macOS 共用一个安装包。其他 AI Agent 只要能读取 [SKILL.md](SKILL.md)、读写项目文件并运行本地命令，也能按步骤制作。纯聊天助手可以协助写分镜，无法直接在你的电脑上导出视频。
 
@@ -19,7 +19,7 @@
 | [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `~/.gemini/skills/` 或 `~/.agents/skills/` | 请使用 origincode-video 技能，把当前项目做成中源黑客松系列宣传片。 |
 | [VS Code 中的 GitHub Copilot](https://code.visualstudio.com/docs/agents/reference/agent-skills-reference) | `~/.copilot/skills/` | 在聊天框输入 `/` 选择 `origincode-video`，再输入“把当前项目做成中源黑客松系列宣传片”。 |
 
-已在 `~/.codex/skills/` 安装且 Codex 能识别的用户可继续使用，无需重复安装。Codex 与 Gemini CLI 共用 `~/.agents/skills/` 时只需安装一份。
+已在 `~/.codex/skills/` 安装的用户可在原目录更新，无需迁移。Codex 与 Gemini CLI 共用 `~/.agents/skills/` 时只需安装一份。
 
 **如果 Agent 没有技能菜单**，可以把完整文件夹解压到项目根目录，再发送下面这句。
 
@@ -29,7 +29,7 @@
 
 - 准备可运行的项目或真实演示录屏。AI 会先确认作品全名、作者顺序、赛事名称、年份和作品类别，已给出的信息不重复问。支持多人、团队名或不署名。
 - 自动生成真人开场需要 Agent 能操作已登录即梦的浏览器，并由你确认积分用量。也可以按 AI 给的提示词自行生成并提供原片。
-- 首次配音需要[配置原音色和 API](#3-准备声音和开场)。独立审片需要能看图、听音的另一位 AI 或人工审片者。
+- 首次配音或补录先确认本片允许的段数，再按需[配置原音色和 API](#3-准备声音和开场)。独立审片需要能看图、听音的另一位 AI 或人工审片者。
 
 输出 **70–80 秒的竖屏 MP4**，1080 × 1920，30 fps。赛事片头、真人开场规范、字体、版式、灯光、材质、旁白与音乐保持统一。AI 从项目取材，设计三维造型、空间布局、物体动画和运镜。
 
@@ -46,7 +46,7 @@
 
 手动安装时，下载[最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip)，将完整的 `origincode-video` 文件夹放入上表对应的个人技能目录。确认目录结构为 `个人技能目录/origincode-video/SKILL.md`，同级保留 `scripts`、`assets`、`references` 和 `series.json`。已有同名手动安装目录时请先将它备份到技能目录外。
 
-下方命令以 Codex 和 Gemini CLI 共用的 `.agents/skills` 为例。**其他 Agent 按上表修改第一行的安装路径。** 已解压 ZIP 的用户跳过 `git clone` 一行。Git 默认获取 `main` 分支，固定版本可下载 [v1.0.0 安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.0.0/origincode-video.zip)。
+下方命令以 Codex 和 Gemini CLI 共用的 `.agents/skills` 为例。**其他 Agent 按上表修改第一行的安装路径。** 已解压 ZIP 的用户跳过 `git clone` 一行。Git 默认获取 `main` 分支，固定版本可下载 [v1.1.0 安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.1.0/origincode-video.zip)。
 
 ### Windows · PowerShell
 
@@ -84,13 +84,19 @@ python3 "$S/scripts/film.py" doctor
 
 ### 确认署名和场次
 
-第一次制片和新重拍按[署名与场次说明](references/credits.md)生成任务内的 `event.json` 和 `credits.json`。换场次只需调整任务内的配置，系列片头、字体和版式保持一致。[默认配置](assets/event.json)提供场次名称、年份、类别、可选主办方及单独的活动标志。获奖作品必须有明确依据。旧工程先复制或重拍到新目录，按本次答复保存确认，再制作。不要把个人署名和专场素材提交到公共仓库。
+先口头确认，再选择新片、离线重拍或改稿。已有待审工程可以复用已核验素材，仍须独立审片。按[署名与场次说明](references/credits.md)生成任务内的 `event.json` 和 `credits.json`。换场次只需调整任务内的配置，系列片头、字体和版式保持一致。[默认配置](assets/event.json)提供场次名称、年份、类别、可选主办方及单独的活动标志。获奖作品必须有明确依据。旧工程先复制或重拍到新目录，按本次答复保存确认，再制作。不要把个人署名和专场素材提交到公共仓库。
+
+### 快检与渲染
+
+先用 `proof` 看取景与排版，一次修完真正影响理解的细节。10 镜只取 64 帧。同任务修改一镜后，程序按画面依赖重算，普通单镜改动只需重画 6 张，跨镜转场会自动更新。准备独审时再用 `preview`，同一任务的后续完整预览复用未变区段。最终交付直接复制独审通过的文件。
+
+默认使用本机。已拥有 Windows 渲染机的 Mac 用户可按[渲染节点说明](references/series.md#可选的远程渲染节点)通过私有 SSH 配置绑定单个项目，指定 GPU。仅向用户选定的节点发送画面所需的数据。配置、账户凭据和素材均不包含在公共包内。
 
 ### 独立审片
 
-程序预检可见性、遮挡、字高和界面露边。预览会生成一份不含工程和账号配置的本地审片包，包含画面、试听、时间点和逐镜空表。支持独立任务的 AI 会调用未参与创作的审片者，核对实际画面与声音、三维造型和操作证据。收到返工意见后修改并重新送审，最多自动返工两轮。使用者可查看[审片流程](references/review.md)。
+程序预检可见性、遮挡、字高和界面露边。预览会生成一份不含工程和账号配置的本地审片包，包含带声音的待审样片、试听、四张按镜号排列的图和预填时间的审片表。支持独立任务的 AI 会调用未参与创作的审片者，核对实际画面与声音、三维造型和操作证据。收到返工意见后修改并重新送审，最多自动返工两轮。使用者可查看[审片流程](references/review.md)。
 
-独立审片需要能看图、听音的独立 AI 任务或独立人工。无法独审时，可用 `render --draft` 输出 `待审样片.mp4` 交另一人复核。正式渲染会检查每镜意见和版本匹配，程序不能证明填写者身份。出片后仍需原速复查抽样之间的动作与切点。
+听审、原速连续播放和逐镜画面分开判定。只有可定位的缺陷才返工。缺少核验能力时交付 `待审样片.mp4` 和审片包，可交另一位独立审片者核验同一版本。全部通过后程序核对工程与审片版本，原样导出已审视频。程序不能证明填写者身份。
 
 检查器将三维镜头和界面镜头分开比较，识别反复推拉、相似运动路径与停顿。程序指出具体镜号，改法由 AI 自行设计。固定机位可以保留，刻意呼应的处理见[运镜说明](references/design.md#运镜重复时)。
 

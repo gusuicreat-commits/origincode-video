@@ -1,0 +1,245 @@
+"""Optional private Mac -> Windows visual renderer. Only explicit local bindings.
+The node receives the visual plan, referenced images/videos and event logo.
+No project tree, narration cache, prompt, API credential or shell code is packed."""
+import sys
+sys.dont_write_bytecode=True
+from pathlib import Path
+import concurrent.futures
+import json
+import os
+import re
+import shutil
+import subprocess as sp
+import tempfile
+import time
+import review
+import shotcache
+
+ROOT=Path(__file__).resolve().parents[1]
+BOARDS=('样图.jpg','运镜.jpg')
+LIMIT=8*1024*1024
+NEED=review.need
+
+
+def config(start):
+    if sys.platform!='darwin':
+        return None
+    directory=Path.home()/'Library/Application Support/origincode-video/render-nodes'
+    if not directory.is_dir():
+        return None
+    for base in (start.resolve(),*start.resolve().parents):
+        f=directory/(review.key(str(base))+'.json')
+        if f.is_file():
+            data=json.loads(f.read_bytes())
+            NEED(not f.is_symlink() and Path(data['project']).resolve()==base,'远程出图配置的项目不符')
+            NEED(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}',data['host']),'请检查 SSH 主机别名')
+            NEED(Path(data['sshConfig']).is_absolute() and Path(data['sshConfig']).is_file(),'找不到配置的 SSH 文件')
+            NEED(re.fullmatch(r'[A-Za-z0-9 ._-]{2,80}',data['gpu']),'请检查目标显卡')
+            return data
+    return None
+
+
+def send(stream,obj):
+    stream.write(json.dumps(obj,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode('ascii')+b'\n')
+    stream.flush()
+
+
+def recv(stream):
+    line=stream.readline(LIMIT)
+    if not line or not line.endswith(b'\n'):
+        raise ConnectionError('节点通信中断，请检查 SSH 与节点上的 Skill 版本')
+    return json.loads(line)
+
+
+def blob(stream,path,token):
+    send(stream,dict(file=token,sha=review.digest(path),length=path.stat().st_size))
+    with path.open('rb') as src:
+        shutil.copyfileobj(src,stream,length=256*1024)
+    stream.flush()
+
+
+def receive(stream,header,dest):
+    left=header['length']
+    NEED(type(left) is int and 0<left<=4*1024**3,'远程文件大小异常')
+    with tempfile.NamedTemporaryFile(dir=dest.parent,delete=False) as part:
+        temp=Path(part.name)
+    try:
+        with temp.open('wb') as f:
+            while left:
+                b=stream.read(min(left,256*1024))
+                if not b:
+                    raise ConnectionError('远程传输中断')
+                f.write(b)
+                left-=len(b)
+        NEED(review.digest(temp)==header['sha'],'传输校验失败')
+        shotcache.install(temp,dest)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def media_inputs(m,base,p,tmp):
+    paths={}
+    media={}
+    for i,(raw,shot) in enumerate(zip(m['shots'],p['shots'])):
+        if 'file' not in raw:
+            continue
+        src=(tmp/f'p{i}.png') if 'still' in shot else (base/raw['file']).resolve()
+        NEED(src.is_file() and not src.is_symlink() and
+             (src.is_relative_to(base) or src.is_relative_to(tmp)),'画面素材路径无效')
+        token=review.digest(src)
+        paths[token]=src
+        media[str(i)]=dict(sha=token,clip=raw.get('clip'),crop=raw.get('crop'))
+    if p['meta']['eventLogo']:
+        src=tmp/'event-logo.png'
+        media['logo']=review.digest(src)
+        paths[media['logo']]=src
+    return paths,media
+
+
+def ssh(cfg):
+    return ['ssh','-T','-o','BatchMode=yes','-o','ConnectTimeout=15','-o','ServerAliveInterval=15',
+            '-o','ServerAliveCountMax=4','-F',cfg['sshConfig'],cfg['host'],
+            r'python -B -X utf8 -u "%USERPROFILE%\.codex\skills\origincode-video\scripts\render_node.py"']
+
+
+def dispatch(cfg,action,base=None,tmp=None,p=None,cache=None,media=None,paths=None):
+    request=dict(action=action,series=review.digest(ROOT/'series.json'),gpu=cfg['gpu'])
+    if base:
+        request['job']=review.key([str(base),cfg['project']])
+    if p:
+        request.update(plan=p,media=media,have=[f.stem for f in cache.glob('*.mp4')
+                        if re.fullmatch('[0-9a-f]{64}',f.stem) and shotcache.valid(f)])
+    print('专用渲染节点，必须使用',cfg['gpu'],'，不回退本机出图。',flush=True)
+    # Reconnect only the read/render operation. Keep verified parts across disconnects.
+    elapsed=time.monotonic()
+    for retry in range(2):
+        try:
+            with sp.Popen(ssh(cfg),stdin=sp.PIPE,stdout=sp.PIPE) as proc:
+                try:
+                    send(proc.stdin,request)
+                    while True:
+                        msg=recv(proc.stdout)
+                        if 'error' in msg:
+                            raise ValueError('渲染节点：'+msg['error'])
+                        if 'need' in msg:
+                            token=msg['need']
+                            NEED(token in paths,'节点请求了未声明的文件')
+                            blob(proc.stdin,paths[token],token)
+                        elif 'file' in msg:
+                            token=msg['file']
+                            if token in BOARDS:
+                                receive(proc.stdout,msg,tmp/token)
+                            else:
+                                NEED(re.fullmatch('[0-9a-f]{64}',token),'区段编号异常')
+                                receive(proc.stdout,msg,cache/(token+'.mp4'))
+                        elif 'done' in msg:
+                            break
+                        else:
+                            raise ValueError('节点响应无效')
+                    proc.stdin.close()
+                    NEED(proc.wait(timeout=40)==0,'远程渲染结束异常')
+                    if not p:
+                        return
+                    stats=msg['done']
+                    NEED(cfg['gpu'].lower() in stats['device'].lower(),'没有得到指定显卡的出图凭据')
+                    stats['remoteTotalSeconds']=round(time.monotonic()-elapsed,2)
+                    print('已校验远端画面。节点绘制与编码',stats['seconds'],'秒，含连接与传输',stats['remoteTotalSeconds'],'秒。',flush=True)
+                    expected=[part[3] for part in shotcache.ranges(p,media,stats['signature'])]
+                    NEED(stats['parts']==([] if action=='proof' else expected),'渲染区段与分镜不符')
+                    return msg['samples'],stats
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+        except (ConnectionError,BrokenPipeError) as exc:
+            if retry:
+                raise ValueError('远程节点仍无法连接，保留已完成区段。'+str(exc)) from exc
+            if p:
+                request['have']=[f.stem for f in cache.glob('*.mp4') if shotcache.valid(f)]
+            print('正在重连同一渲染节点，保留已校验区段。',flush=True)
+            time.sleep(1)
+
+
+def worker(inp,out):
+    import film
+    a=recv(inp)
+    film.verify()
+    NEED(a['series']==review.digest(ROOT/'series.json'),'两端 Skill 版本不一致，先同步再出图')
+    action=a['action']
+    NEED(action in ('doctor','proof','preview','purge'),'节点不支持此动作')
+    if action!='doctor':
+        NEED(re.fullmatch('[a-f0-9]{64}',a['job']),'任务编号无效')
+        root=Path(tempfile.gettempdir())/('ocv-cache-'+a['job'][:32])
+        NEED(not root.is_symlink() and root.resolve().parent==Path(tempfile.gettempdir()).resolve(),'节点缓存路径异常')
+        if action=='purge':
+            if root.is_dir():
+                NEED((root/'.owner').read_text('ascii')==a['job'],'不能清理其他任务')
+                shutil.rmtree(root)
+            send(out,dict(done=True))
+            return
+    os.environ['ORIGINCODE_GPU']=a['gpu']
+    if sys.platform=='win32' and ('5070' in a['gpu'] or 'nvidia' in a['gpu'].lower()):
+        load=film.run('nvidia-smi','--query-gpu=name,utilization.gpu,memory.used,memory.total','--format=csv,noheader')
+        NEED(a['gpu'].lower() in load.lower(),'未找到目标 NVIDIA 显卡的负载')
+    else:
+        load=''
+    engine=film.device.select('chromium')
+    if action=='doctor':
+        print(film.run('node',film.DIR/'render.mjs',*engine[1:],'--probe',timeout=80).strip(),flush=True)
+        print('渲染节点母版与本机一致，预检通过。',flush=True)
+        send(out,dict(done=True))
+        return
+    if root.exists():
+        NEED((root/'.owner').read_text('ascii')==a['job'],'同名缓存不属于本次任务')
+    else:
+        root.mkdir()
+        (root/'.owner').write_text(a['job'],encoding='ascii')
+    p,media=a['plan'],a['media']
+    def source(token):
+        NEED(re.fullmatch('[a-f0-9]{64}',token),'画面文件摘要无效')
+        path=root/(token+'.input')
+        if not path.is_file() or path.is_symlink() or review.digest(path)!=token:
+            send(out,dict(need=token))
+            h=recv(inp)
+            NEED(h['file']==h['sha']==token,'素材与声明不符')
+            receive(inp,h,path)
+        return path
+    with tempfile.TemporaryDirectory(dir=root) as stage:
+        tmp=Path(stage)
+        if 'logo' in media:
+            shutil.copyfile(source(media['logo']),tmp/'event-logo.png')
+        for i,s in enumerate(p['shots']):
+            if str(i) not in media:
+                continue
+            spec=media[str(i)]
+            src=source(spec['sha'])
+            if 'frames' in s:
+                count=film.prepare_clip(src,tmp,i,s,spec['clip'],spec['crop'])
+                NEED(count>=s['frames'],'远程解码帧数偏少，请核对两端 FFmpeg 版本')
+            else:
+                NEED(s.get('still')==f'p{i}.png','静帧路径异常')
+                shutil.copyfile(src,tmp/f'p{i}.png')
+        review.save(tmp/'plan.json',p)
+        # Serialize transfers, but overlap them with drawing the next shot.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as queue:
+            sends=[]
+            def emit(token,path):
+                sends.append(queue.submit(blob,out,path,token))
+            samples,stats=shotcache.render(film,tmp,p,root,media,engine,action=='proof',emit,set(a['have']))
+            for future in sends:
+                future.result()
+        for name in BOARDS:
+            blob(out,tmp/name,name)
+        stats['loadBefore']=load.strip()
+        send(out,dict(done=stats,samples=samples))
+
+
+if __name__=='__main__':
+    channel=sys.stdout.buffer
+    # Retain the text wrapper so its binary stream stays open on Windows.
+    original=sys.stdout
+    sys.stdout=sys.stderr
+    try:
+        worker(sys.stdin.buffer,channel)
+    except Exception as exc:
+        send(channel,dict(error=str(exc)[:900]))
+        sys.exit(1)

@@ -47,3 +47,10 @@ event.json
 审片单.json
 审片意见.json
 空表.json
+
+# Per-shot preview caches and generated review boards
+.ocv-render/
+快检*/
+渲染记录.json
+细节上.jpg
+细节下.jpg
