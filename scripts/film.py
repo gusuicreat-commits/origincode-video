@@ -5,7 +5,7 @@ import argparse, contextlib, functools, hashlib, http.server, json, math, os
 import re, shutil, socket, subprocess as sp, sys, tempfile, threading, wave
 sys.dont_write_bytecode=True
 from voice import generate
-import opening, design, camera_review, device, credits, review, shotcache, render_node
+import opening, visibility, design, camera_review, device, credits, review, shotcache, render_node
 
 DIR=Path(__file__).resolve().parent
 ASSETS=DIR.parent/"assets"
@@ -67,15 +67,18 @@ def validate(m,base,action):
     ensure(array(m.get('echo'),2,9),"echo 写两句呼应开头的短句，每句最多 9 字")
     ensure(type(m.get("simulated")) is bool,"请核对数据，simulated 填 true 或 false")
     if m.get('award')=='获奖作品':ensure(text(m.get('awardSource'),200),"获奖作品须给出 awardSource 来源，否则删去 award")
-    opening.prompt(m)
     shots=m.get('shots')
     ensure(isinstance(shots,list) and 8<=len(shots)<=12,'需要 8 至 12 个镜头，片头和片尾自动添加')
+    first=opening.mode(m)
     issues=[];used={};streak=0;count=0;aspects={}
     if (base/'复用.json').exists():
         reuse=json.loads((base/'复用.json').read_text(encoding='utf-8-sig'))
-        ensure(reuse['name']==m['name'] and reuse['opening']==m['opening'] and
+        ensure(reuse['name']==m['name'] and reuse.get('opening')==m.get('opening') and
+               reuse.get('firstMode','jimeng')==first and
                reuse['lines']==[x.get('say') if isinstance(x,dict) else None for x in shots],
-               '离线重拍须保留片名、镜头数量、旁白和 opening。改稿请从原任务用 retake.py --revise 另建新任务。')
+               '离线重拍须保留片名、镜头数量、旁白与本次开场类型。改稿请从原任务用 retake.py --revise 另建新任务。')
+        if 'firstShot' in reuse:
+            ensure(reuse['firstShot']==shots[0],'已选择保留原开场。需重做首镜，请从原任务另建普通重拍或改稿。')
     for i,o in enumerate(shots):
         try:
             ensure(isinstance(o,dict),"需填写镜头对象")
@@ -84,22 +87,20 @@ def validate(m,base,action):
             ensure(isinstance(k,str) and k in options, "kind 选 model、screen、film。旧分镜请先运行 retake.py，并按 references/design.md 自己建模和设计运镜")
             ensure("voice" not in o,"系列版只用原工程专属音色，去掉 voice 字段")
             if k in ('screen','model'):
-                options[k].append('cameraReason')
+                options[k].extend(('cameraReason','focus'))
                 if 'cameraReason' in o:
                     ensure(text(o['cameraReason'],120) and len(o['cameraReason'])>=6,
                            'cameraReason 用 6 至 120 字写明有意呼应的参照物与变化，无需呼应时删掉该字段')
             other=set(o)-set(options[k])-set(['say','label','kind','subtitleAt'])
             ensure(not other,"不支持 "+str(sorted(other)))
-            if not i:
-                ensure(k=="film" and o.get("ai") is True and o.get("file")=="开场.mp4","正文第一镜必须是本项目 AI 生成的真人视频，kind 填 film、ai 填 true、file 填开场.mp4")
-                ensure("clip" not in o,"第一镜的 clip 自动计算，请删掉该字段")
-            elif o.get("file")=="开场.mp4":raise ValueError("第一镜的真人视频不能重复使用")
+            if i and o.get("file")=="开场.mp4":raise ValueError("第一镜的视频不能重复使用")
             if i==len(shots)-1:ensure(k=='model',"末镜要回到人物或场景，呼应开头")
             if i==0 or i==len(shots)-1:ensure("label" not in o and "counter" not in o,"首尾文字由 hook 和 echo 生成，去掉多余标签")
             if k in ('screen','film'):streak+=1
             else:streak=0
             ensure(streak<=3,"连续平面素材过多，穿插能表现功能的三维场景")
             if k=='model':design.model(o)
+            if k in ('screen','model'):visibility.validate(o)
             if "label" in o:ensure(text(o['label'],12),"label 最长 12 个字")
             lines=o.get('say')
             ensure(isinstance(lines,list) and 1<=len(lines)<=4 and all(text(z,18) and re.search(r'[\w\u3400-\u9fff]',z) for z in lines),"say 用 1 至 4 个短句，每句最多 18 字")
@@ -114,7 +115,7 @@ def validate(m,base,action):
                 evidence=line+' '+str(o.get('source',''))+' '+str(o.get('label',''))
                 ensure(not re.search(r'(?<!非)(?<!不是)模拟(?:数据|演示|账单|结果|数值|场景)|这(?:次|趟|组|是)模拟|演示数据|虚构数据',evidence),"旁白或来源写了模拟数据，请把 simulated 改为 true，成片会标出模拟演示")
             count+=len(re.sub(r'[\W_]','',line))
-            if not i:
+            if not i and first=='jimeng':
                 if action in ('plan','record'):continue
                 o['clip']=opening.check(m,base,action=='bind')
             if k in ('screen','film'):
@@ -122,9 +123,13 @@ def validate(m,base,action):
                 info=probe(f)
                 ensure(any(s['codec_type']=='video' for s in info['streams']),"素材中没有图像")
                 if f.suffix.lower() in ('.mp4','.mov','.webm','.m4v'):
+                    if not i and first=='live':
+                        opening.footage(base,f,o,float(info['format']['duration']))
                     clip=o.get('clip')
                     ensure(nums(clip,2,1e6) and clip[0]+1<clip[1]<=float(info['format']['duration'])+.04,"视频需填有效的 clip 起止秒数")
                     a,b=clip
+                    if not i and first=='live':
+                        ensure(4.8<=b-a<=16.5,"实拍首镜请选约 5 到 8 秒的完整动作，或删掉 clip 自动取开头。")
                 else:
                     ensure(k=='screen' and f.suffix.lower() in ['.png','.jpg','.jpeg','.webp'] and "clip" not in o,"film 必须用实拍或生成视频，截图只供 screen 用")
                     a,b=0,1
@@ -410,12 +415,15 @@ def main():
                 print('原声缓存匹配，无需重新录音。')
             except ValueError as e:
                 print('配音需核对：',e,'如需新录或补录，先核对本次剩余授权。')
-        print('plan 只检查分镜。开场已绑定、录音已齐备后再运行 check。')
+        print('plan 只检查分镜。开场与录音齐备后再运行 check。')
         return
-    if args.action=='bind':return
+    if args.action=='bind':
+        if not m['shots'][0].get('ai'):print('本地场景或实拍无需 bind，已检查分镜，未绑定外部视频。')
+        return
     if args.action=='check':
         generate(m['shots'],story.parent/'.live')
-        print("原工程声轨齐备，AI 开场视频对应，母版校验通过。")
+        what={'model':'本地场景动画','film':'即梦真人' if m['shots'][0].get('ai') else '实拍'}
+        print("原工程声轨齐备，开场为"+what[m['shots'][0]['kind']]+"，母版校验通过。")
         return
     if config and args.action in ('proof','preview','render'):
         ensure(args.engine!='classic','已指定远端 GPU，不能改用本地 classic')

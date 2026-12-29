@@ -1,8 +1,18 @@
 # 中源黑客松 · 项目宣传片
 
-[下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.1.1](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.1.1)
+[下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.2.0](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.2.0)
 
 **Codex、Claude Code、Gemini CLI 和 VS Code 中的 GitHub Copilot 都可以按下表配置。** Windows 和 macOS 共用一个安装包。其他 AI Agent 只要能读取 [SKILL.md](SKILL.md)、读写项目文件并运行本地命令，也能按步骤制作。纯聊天助手可以协助写分镜，无法直接在你的电脑上导出视频。
+
+### v1.2.0 默认用场景动画开场，新增三项画面检查
+
+首个故事镜头用本地三维动画讲清项目解决的麻烦，无需为开场登录即梦或消耗积分。赛事片头、标志、排版和声音沿用系列规范。三维造型、动作、布景和运镜由 AI 按项目设计。也可以指定使用实拍或即梦真人开场。
+
+- **动作表达**　确认观众有机会看见动作和结果。明确标记了接触动作时，会提示笔尖、探头等部位在画面上是否对得上。
+- **物体遮挡**　检查重要物件和字迹是否被其他物体、标题或标签挡住，指出可疑时段和遮挡来源。
+- **画面裁切**　检查印字、界面边缘和重点框。对指定的界面重点框，在阅读时段逐帧计算出画比例，合并多边裁切。
+
+快检区分「必须修复」和「仅供复核」。保留有意的特写、遮挡和揭示。程序只能辅助判断可见性，文字含义、动作是否自然和整片效果仍需独立审片。详见[检查范围](references/review.md#可读性指标)。
 
 ### v1.1.1 修复了中源黑客松标志底部缺横线的问题
 
@@ -34,10 +44,10 @@
 ### 制作前准备
 
 - 准备可运行的项目或真实演示录屏。AI 会先确认作品全名、作者顺序、赛事名称、年份和作品类别，已给出的信息不重复问。支持多人、团队名或不署名。
-- 自动生成真人开场需要 Agent 能操作已登录即梦的浏览器，并由你确认积分用量。也可以按 AI 给的提示词自行生成并提供原片。
+- 默认用项目里的物件、流程或数据做本地场景动画，无需即梦账号、积分或预先拍摄。可指定使用自己的实拍。选用即梦真人开场时，需要 Agent 能操作已登录即梦的浏览器，并由你确认积分用量。也可以按 AI 给的提示词自行生成并提供原片。
 - 首次配音或补录先确认本片允许的段数，再按需[配置原音色和 API](#3-准备声音和开场)。独立审片需要能看图、听音的另一位 AI 或人工审片者。
 
-输出 **70–80 秒的竖屏 MP4**，1080 × 1920，30 fps。赛事片头、真人开场规范、字体、版式、灯光、材质、旁白与音乐保持统一。AI 从项目取材，设计三维造型、空间布局、物体动画和运镜。
+输出 **70–80 秒的竖屏 MP4**，1080 × 1920，30 fps。赛事片头、开场大字与转场、字体、版式、灯光、材质、旁白与音乐保持统一。AI 从项目取材，设计三维造型、空间布局、物体动画和运镜。
 
 **实测范围**　Windows 和 macOS 均已验证渲染。Codex 内的 DeepSeek Max 已实测到独立审片、返工和待审样片导出。Claude Code 已通过技能目录格式校验。其他 Agent 的安装和调用方式按官方文档列出，尚未逐一完成全流程出片测试。
 
@@ -52,7 +62,7 @@
 
 手动安装时，下载[最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip)，将完整的 `origincode-video` 文件夹放入上表对应的个人技能目录。确认目录结构为 `个人技能目录/origincode-video/SKILL.md`，同级保留 `scripts`、`assets`、`references` 和 `series.json`。已有同名手动安装目录时请先将它备份到技能目录外。
 
-下方命令以 Codex 和 Gemini CLI 共用的 `.agents/skills` 为例。**其他 Agent 按上表修改第一行的安装路径。** 已解压 ZIP 的用户跳过 `git clone` 一行。Git 默认获取 `main` 分支，固定版本可下载 [v1.1.1 安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.1.1/origincode-video.zip)。
+下方命令以 Codex 和 Gemini CLI 共用的 `.agents/skills` 为例。**其他 Agent 按上表修改第一行的安装路径。** 已解压 ZIP 的用户跳过 `git clone` 一行。Git 默认获取 `main` 分支，固定版本可下载 [v1.2.0 安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.2.0/origincode-video.zip)。
 
 ### Windows · PowerShell
 
@@ -79,14 +89,16 @@ python3 "$S/scripts/film.py" doctor
 | 场景 | 需要准备 |
 | --- | --- |
 | 首次录音、补录或改词 | 使用有权限调用系列专属音色的账户，在本机设置 `ORIGINCODE_VOICE_ID` 和 `OPENAI_API_KEY`，或按[配音配置说明](references/generate.md#原工程的声音)准备本地配置。新录音会产生 API 用量。 |
-| 新项目的真人情境 | 登录即梦。AI 先准备场景提示词、核对已有素材和报价，只有在本次明确授权后才提交一条，不充值、不自动重抽。 |
-| 同项目重拍或换电脑出片 | 保留完整可信的任务目录，包含隐藏的 `.live`、开场原片和记录、项目素材、原混音、时间轴。录音和校验索引齐备时可离线使用。旧工程迁移请看[跨电脑复用已有原声](references/generate.md#跨电脑复用已有原声)。 |
+| 默认场景动画 | 不需要额外素材。AI 根据项目设计第一镜的造型、动作和运镜，渲染器生成画面。 |
+| 指定实拍 | 提供已有实拍文件，建议能看清一段约 5 至 8 秒的动作。 |
+| 指定即梦真人 | 登录即梦。AI 核对已有素材和报价，只有在本次明确授权后才提交一条，不充值、不自动重抽。 |
+| 同项目重拍或换电脑出片 | 保留完整可信的任务目录，包含隐藏的 `.live`、指定的视频原件与相应记录、项目素材、原混音、时间轴。录音和校验索引齐备时可离线使用。旧工程迁移请看[跨电脑复用已有原声](references/generate.md#跨电脑复用已有原声)。 |
 
 运行 `scripts/voice.py` 只核对本机配音配置，不联网、不录音。仓库不含密钥、音色编号、私人录音或登录信息。真实配置只保留在录音电脑上，不要粘贴到聊天、仓库或 Issue。
 
 ## 4. 在自己的项目中制作
 
-使用[对应 Agent 的调用方式](#在自己的项目里调用)启动制作。AI 会核对功能、选材、写分镜、建模、预览并导出到新的本地目录。已有内容有效的同项目成片时，默认复用真人开场和原声，重新设计画面。
+使用[对应 Agent 的调用方式](#在自己的项目里调用)启动制作。AI 会核对功能、选材、写分镜、建模、预览并导出到新的本地目录。已有内容有效的同项目成片时，默认复用原声，连同开场重新设计画面。明确要求保留旧开场时才沿用原镜。
 
 ### 确认署名和场次
 
@@ -94,7 +106,7 @@ python3 "$S/scripts/film.py" doctor
 
 ### 快检与渲染
 
-先用 `proof` 看取景与排版，一次修完真正影响理解的细节。10 镜只取 64 帧。同任务修改一镜后，程序按画面依赖重算，普通单镜改动只需重画 6 张，跨镜转场会自动更新。准备独审时再用 `preview`，同一任务的后续完整预览复用未变区段。最终交付直接复制独审通过的文件。
+先用 `proof` 看取景与排版。程序会按镜号和时间提示动作不清、物体挡字、关键区域出画和界面可能切字的位置。用 [focus](references/design.md#重点检查) 指明要看的对象或区域，造型、动画和镜头由创作者决定。10 镜快检生成 64 张画面样本。界面重点框出画检查按每秒 30 帧复算投影，无需多渲染图像。同任务修改一镜后，程序按画面依赖重算，普通单镜改动只需重画 6 张，跨镜转场会自动更新。准备独审时再用 `preview`，同一任务的后续完整预览复用未变区段。最终交付直接复制独审通过的文件。
 
 默认使用本机。已拥有 Windows 渲染机的 Mac 用户可按[渲染节点说明](references/series.md#可选的远程渲染节点)通过私有 SSH 配置绑定单个项目，指定 GPU。仅向用户选定的节点发送画面所需的数据。配置、账户凭据和素材均不包含在公共包内。
 

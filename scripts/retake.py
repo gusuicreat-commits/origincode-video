@@ -6,7 +6,7 @@ import argparse, json, shutil, tempfile, subprocess
 from pathlib import Path
 import film, voice, credits
 
-def prepare(story,target,revise=False,answer=None):
+def prepare(story,target,revise=False,answer=None,keep_opening=False):
     film.verify()
     story=story.resolve();base=story.parent
     target=target.resolve()
@@ -14,14 +14,20 @@ def prepare(story,target,revise=False,answer=None):
     m=json.loads(story.read_text(encoding='utf-8-sig'))
     film.check([m]);items=m['shots']
     film.ensure(revise or not answer or m['name']==answer[0], '改片名请用 --revise 建新任务')
-    film.ensure(8<=len(items)<=12 and items[0].get('file')=='开场.mp4','找不到完整的原分镜或开场')
-    film.opening.check(m,base)
+    film.ensure(8<=len(items)<=12 and items[0].get('kind') in ('model','film'),'找不到完整的原分镜或开场')
+    keep=revise or keep_opening
+    if keep and items[0]['kind']=='film' and items[0].get('ai') is not False:
+        film.opening.check(m,base)
+    if not keep:
+        m.pop('opening',None)
     voices=film.generate(items,base/'.live',record=False)
     cues=[{k:s[k] for k in ('kind','tap','count') if k in s} for s in items]
     # Carry through earlier cue timings even on a second retake.
     if (base/'复用.json').is_file():
         cues=json.loads(film.local(base,'复用.json').read_text(encoding='utf-8-sig'))['cues']
-    lock=dict(name=m['name'],opening=m['opening'],lines=[s['say'] for s in items],cues=cues)
+    lock=dict(name=m['name'],lines=[s['say'] for s in items],cues=cues,firstMode='scene')
+    if keep_opening:
+        lock.update(firstMode=film.opening.mode(m),firstShot=items[0],opening=m.get('opening'))
     result=[]
     target.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -30,8 +36,9 @@ def prepare(story,target,revise=False,answer=None):
             dest.parent.mkdir(parents=True,exist_ok=True)
             film.ensure(not dest.exists() and dest.resolve().is_relative_to(job),'目标文件名冲突')
             shutil.copyfile(src,dest)
-        for name in ('开场记录.json','开场六帧.jpg','开场提示词.txt','开场进度.json','开场生成记录.json'):
-            if (base/name).is_file():copy(film.local(base,name),job/name)
+        if keep and items[0]['kind']=='film' and items[0].get('ai') is not False:
+            for name in ('开场记录.json','开场六帧.jpg','开场提示词.txt','开场进度.json','开场生成记录.json'):
+                if (base/name).is_file():copy(film.local(base,name),job/name)
         for v in set(voices):copy(v,job/'.live'/v.name)
         if (base/'.live'/voice.INDEX).is_file():
             copy(film.local(base,'.live/'+voice.INDEX),job/'.live'/voice.INDEX)
@@ -64,31 +71,42 @@ def prepare(story,target,revise=False,answer=None):
         files={}
         for i,s in enumerate(items):
             o=dict(s) if revise else {k:s[k] for k in ('say','label','subtitleAt') if k in s}
+            if i==0 and not keep:
+                o.update(kind='model',objects=[],camera=[])
+                result.append(o)
+                continue
+            if i==0 and keep_opening:
+                o=dict(s)
             if s['kind'] in ('screen','film'):
                 o.update({k:s[k] for k in ('kind','ai','crop','clip','tap','note') if k in s})
                 src=film.local(base,s['file'])
                 if src not in files:
-                    rel='开场.mp4' if i==0 else f'素材/{i+1:02d}-{src.name}'
+                    rel='开场.mp4' if i==0 and s.get('ai') else f'素材/{i+1:02d}-{src.name}'
                     copy(src,job/rel);files[src]=rel
                 o['file']=files[src]
                 if not revise and o['kind']=='screen':o['camera']=[]
-            elif not revise:o.update(kind='model',objects=[],camera=[])
+            elif not revise and not (i==0 and keep_opening):o.update(kind='model',objects=[],camera=[])
             result.append(o)
         m['shots']=result
+        if keep_opening:lock['firstShot']=result[0]
         credits.write(job/'film.json',m)
         if not revise:credits.write(job/'复用.json',lock)
         job.rename(target)
-    print(f"已保留 {len(items)} 镜配音、开场与真实素材。原任务未修改。新稿 {target/'film.json'}")
+    print(f"已保留 {len(items)} 镜配音和项目素材。原任务未修改。新稿 {target/'film.json'}")
     if not answer:print('按已确认的署名、作品名和场次运行 credits.py。')
     if revise:print('改稿可调整台词与开场，按 plan 核对缺项。未复用旧混音和审片结论。')
-    else:print('离线重拍。自主设计每个 model 的 objects，以及所有 model 和 screen 的 camera。')
+    else:
+        print('沿用原开场。' if keep else '第一镜已留空，请为原旁白设计本地场景动画，无需开场视频。')
+        print('离线重拍。自主设计留空的 model 构件和 model、screen 运镜。')
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
     ap.add_argument('old',type=Path,help='已完成的 film.json')
     ap.add_argument('new',type=Path,help='尚不存在的新任务目录')
-    ap.add_argument('--revise',action='store_true',help='在独立副本中改台词、片名或开场，保留可复用的素材')
+    group=ap.add_mutually_exclusive_group()
+    group.add_argument('--revise',action='store_true',help='从原稿建可编辑副本，保留可复用的素材')
+    group.add_argument('--keep-opening',action='store_true',help='明确要求原样保留原首镜时使用。默认重做场景动画')
     credits.arguments(ap,required=False)
     a=ap.parse_args()
-    try:prepare(a.old,a.new,a.revise,credits.answer(a))
+    try:prepare(a.old,a.new,a.revise,credits.answer(a),a.keep_opening)
     except (ValueError,TypeError,KeyError,OSError) as e:sys.exit('请修正：'+str(e))

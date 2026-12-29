@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import visibility
 
 ROOT = Path(__file__).resolve().parent.parent
 MEDIA = ('样图.jpg', '运镜.jpg', '试听.m4a', '细节上.jpg', '细节下.jpg', '待审样片.mp4')
@@ -60,7 +61,9 @@ def observations(shot, samples, subtitles=(), start=0):
     if shot['kind']=='film':
         return notes, hard
     need(isinstance(samples,list) and len(samples)==31, '缺少取景检测数据，请重新预览')
+    notes,hard=visibility.inspect(shot,samples,start)
     if shot['kind']=='screen':
+        samples=[d['gap'] if isinstance(d,dict) else d for d in samples]
         if longest([s>=40 for s in samples])>=4:
             notes.append(f'近正视特写一侧可能露出背景，最大约 {max(samples)} px，请对照横移终点与关键内容')
         return notes, hard
@@ -109,6 +112,8 @@ def diagnose(plan,samples,out):
             for msg in hard+notes:
                 print(f'镜头 {i} '+('必须修复' if msg in hard else '仅供复核')+'：'+msg)
     save(out/'快检.json',rows)
+    if any(row['必须修复'] for row in rows):
+        raise ValueError('快检有明确缺陷，查看快检.json 与运镜图，先修复再预览')
 
 
 def detail_boards(out,plan,ff):
@@ -131,7 +136,7 @@ def packet(out, plan, samples, revision):
     meta = plan['meta']
     form = {'类型':'', '片头片尾':'', '听审':'', '试听':'', '连续播放':'', '播放观察':'', '逐镜':[]}
     half=(len(samples)+1)//2
-    card = {'工程指纹':revision, '细节图':f'上图第 1–{half} 镜，下图第 {half+1}–{len(samples)} 镜。每行中段、收尾。', '片名':meta['name'], '作者':meta.get('author','不署名'),
+    card = {'工程指纹':revision,'母版版本':digest(ROOT/'series.json'), '细节图':f'上图第 1–{half} 镜，下图第 {half+1}–{len(samples)} 镜。每行中段、收尾。', '片名':meta['name'], '作者':meta.get('author','不署名'),
             '赛事':meta['badge'], '年份':meta['year'], '主办方':meta['organizer'],
             '标志':bool(meta['eventLogo']), '模拟':meta['simulated'], '逐镜':[]}
     need(len(samples)==len(plan['shots']), '逐镜检查数量不符')
@@ -166,6 +171,8 @@ def judge(folder, expected=None):
         return isinstance(text,str) and 6<=len(text.strip())<=380 and not any(x in text for x in ('【','】','待填写'))
     card, reply = load('审片单.json'), load(REPLY)
     need(isinstance(card,dict) and isinstance(reply,dict),'请使用空表结构填写')
+    if expected is None and card.get('母版版本')!=digest(ROOT/'series.json'):
+        print('本审片单来自旧版，仅核对历史记录。新制作请用 retake.py 另建任务并重新自检，保留旧回执。',flush=True)
     need(expected is None or card.get('工程指纹')==expected, '分镜、署名、赛事、素材、音轨或引擎有变，请重新预览并独立复审')
     need(reply.get('版本')==evidence(folder), '审片意见与当前样片、样图、运镜、试听或审片单不匹配，请重新审片')
     need(reply.get('类型') in ('独立AI','独立人工'), '请交另一位 AI 或独立人工审片，不能把自检写成独审')

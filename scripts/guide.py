@@ -51,7 +51,10 @@ def jobs(root):
         try:
             if f.is_file() and not f.is_symlink():
                 j = read(f)
-                if (folder/"开场记录.json").is_file() and (folder/".live").is_dir():
+                first=(j.get('shots') or [{}])[0]
+                ready=(first.get('kind')=='model' or
+                       first.get('kind')=='film' and (first.get('ai') is False or (folder/"开场记录.json").is_file()))
+                if ready and (folder/".live").is_dir():
                     tasks.append((f, j["name"], signature(j)))
                     for preview in folder.glob('预览*'):
                         if preview.is_dir() and not preview.is_symlink():
@@ -72,7 +75,7 @@ def jobs(root):
         if len(seen) == 3:
             break
     if seen:
-        print("按视频时间倒序。核对功能后用 retake.py 校验最新匹配工程。新片须重新独审，不能沿用旧结论。")
+        print("按视频时间倒序。每次制作均用 retake.py 从匹配工程另建任务，自主重做画面，新片重新独审。即便署名相同也不能接着审旧片、改动旧回执或直接交旧片。仅明确要求续做或补审时例外。")
     else:
         print("两层内未匹配到成片或待审样片。若另有制作目录，请在该处再查并核对已有素材。")
 

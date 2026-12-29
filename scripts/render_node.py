@@ -2,6 +2,8 @@
 The node receives the visual plan, referenced images/videos and event logo.
 No project tree, narration cache, prompt, API credential or shell code is packed."""
 import sys
+import base64, zlib
+from contextlib import contextmanager
 sys.dont_write_bytecode=True
 from pathlib import Path
 import concurrent.futures
@@ -146,7 +148,11 @@ def dispatch(cfg,action,base=None,tmp=None,p=None,cache=None,media=None,paths=No
                     print('已校验远端画面。节点绘制与编码',stats['seconds'],'秒，含连接与传输',stats['remoteTotalSeconds'],'秒。',flush=True)
                     expected=[part[3] for part in shotcache.ranges(p,media,stats['signature'])]
                     NEED(stats['parts']==([] if action=='proof' else expected),'渲染区段与分镜不符')
-                    return msg['samples'],stats
+                    packed=base64.b64decode(msg['samples'],validate=True)
+                    unpack=zlib.decompressobj()
+                    raw=unpack.decompress(packed, LIMIT)
+                    NEED(unpack.eof and not unpack.unused_data,'取景数据过长或不完整')
+                    return json.loads(raw),stats
                 finally:
                     if proc.poll() is None:
                         proc.kill()
@@ -157,6 +163,40 @@ def dispatch(cfg,action,base=None,tmp=None,p=None,cache=None,media=None,paths=No
                 request['have']=[f.stem for f in cache.glob('*.mp4') if shotcache.valid(f)]
             print('正在重连同一渲染节点，保留已校验区段。',flush=True)
             time.sleep(1)
+
+
+@contextmanager
+def render_slot():
+    """Lease the Windows visual stage only. File transfers remain independent."""
+    if sys.platform!='win32':
+        yield
+        return
+    import ctypes as c
+    from ctypes import wintypes as w
+    kernel=c.WinDLL('kernel32',use_last_error=True)
+    create=kernel.CreateMutexW
+    create.argtypes=[c.c_void_p,w.BOOL,w.LPCWSTR]
+    create.restype=w.HANDLE
+    wait=kernel.WaitForSingleObject
+    wait.argtypes=[w.HANDLE,w.DWORD]
+    wait.restype=w.DWORD
+    kernel.ReleaseMutex.argtypes=kernel.CloseHandle.argtypes=[w.HANDLE]
+    handle=create(None,False,'Local\\OrigincodeVideoRenderSlot')
+    if not handle:
+        raise c.WinError(c.get_last_error())
+    try:
+        status=wait(handle,0)
+        if status==258: # WAIT_TIMEOUT
+            print('渲染节点正在出图，排队等候同一张显卡。',flush=True)
+            status=wait(handle,1800000)
+        # WAIT_ABANDONED also grants ownership after a crashed worker.
+        NEED(status in (0,128),'等待渲染节点超时或失败，请检查节点并重试同一任务')
+        try:
+            yield
+        finally:
+            kernel.ReleaseMutex(handle)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def worker(inp,out):
@@ -177,13 +217,14 @@ def worker(inp,out):
             send(out,dict(done=True))
             return
     os.environ['ORIGINCODE_GPU']=a['gpu']
-    if sys.platform=='win32' and ('5070' in a['gpu'] or 'nvidia' in a['gpu'].lower()):
-        load=film.run('nvidia-smi','--query-gpu=name,utilization.gpu,memory.used,memory.total','--format=csv,noheader')
-        NEED(a['gpu'].lower() in load.lower(),'未找到目标 NVIDIA 显卡的负载')
-    else:
+    def select():
         load=''
-    engine=film.device.select('chromium')
+        if sys.platform=='win32' and ('5070' in a['gpu'] or 'nvidia' in a['gpu'].lower()):
+            load=film.run('nvidia-smi','--query-gpu=name,utilization.gpu,memory.used,memory.total','--format=csv,noheader')
+            NEED(a['gpu'].lower() in load.lower(),'未找到目标 NVIDIA 显卡的负载')
+        return film.device.select('chromium'),load
     if action=='doctor':
+        engine,load=select()
         print(film.run('node',film.DIR/'render.mjs',*engine[1:],'--probe',timeout=80).strip(),flush=True)
         print('渲染节点母版与本机一致，预检通过。',flush=True)
         send(out,dict(done=True))
@@ -224,13 +265,20 @@ def worker(inp,out):
             sends=[]
             def emit(token,path):
                 sends.append(queue.submit(blob,out,path,token))
-            samples,stats=shotcache.render(film,tmp,p,root,media,engine,action=='proof',emit,set(a['have']))
+            wait_start=time.monotonic()
+            with render_slot():
+                queue_seconds=round(time.monotonic()-wait_start,2)
+                engine,load=select()
+                samples,stats=shotcache.render(film,tmp,p,root,media,engine,action=='proof',emit,set(a['have']))
+            stats['queueSeconds']=queue_seconds
             for future in sends:
                 future.result()
         for name in BOARDS:
             blob(out,tmp/name,name)
         stats['loadBefore']=load.strip()
-        send(out,dict(done=stats,samples=samples))
+        raw=json.dumps(samples,separators=(',',':'),ensure_ascii=False).encode('utf8')
+        NEED(len(raw)<LIMIT,'取景数据过长')
+        send(out,dict(done=stats,samples=base64.b64encode(zlib.compress(raw)).decode('ascii')))
 
 
 if __name__=='__main__':

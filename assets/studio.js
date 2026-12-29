@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {cut,bounds,edgeHints} from './visibility.js';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -77,6 +78,21 @@ function faceText(m,p){
  g.font='600 '+fontSize+'px '+(window.seriesFont||'"PingFang SC"');
  m.userData.ink={w:w*Math.min(905,g.measureText(p.text).width)/c.width,h:h*fontSize/c.height,z:d*.5+.002};
  g.textAlign='center';g.textBaseline='middle';g.fillText(p.text,512,c.height*.52,905);
+ // Sample actual filled glyphs, not the gaps between characters.
+ const {ink}=m.userData,pixels=g.getImageData(0,0,c.width,c.height).data;
+ ink.dots=[];
+ const cols=Math.min(22,Math.max(9,[...p.text].length*2)),low=Math.floor(c.height*.52-fontSize/2);
+ const width=ink.w*c.width/w;
+ for(let col=0;col<cols;col++)for(let row=0;row<3;row++){
+   const x0=512+width*(col/cols-.5),y0=low+row*fontSize/3;
+   let best=Infinity,xy;
+   for(let y=Math.ceil(y0);y<y0+fontSize/3;y++)for(let x=Math.ceil(x0);x<x0+width/cols;x++){
+      if(pixels[4*(y*c.width+x)+3]<90)continue;
+      const score=(x-x0-width/cols/2)**2+(y-y0-fontSize/6)**2;
+      if(score<best){best=score;xy=[w*(x/c.width-.5),h*(.5-y/c.height)]}
+   }
+   if(xy)ink.dots.push(xy);
+ }
  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
  const f=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false}));
  f.position.z=d*.5+.002;m.add(f);
@@ -113,14 +129,14 @@ function build(shot){
  const root=new T.Group(),ids=new Map(),parts=[];
  for(const p of shot.objects){
    const obj=make(p);if(p.id)ids.set(p.id,obj);
-   (p.parent?ids.get(p.parent):root).add(obj);parts.push([p,obj]);
+   obj.userData.part=parts.length;(p.parent?ids.get(p.parent):root).add(obj);parts.push([p,obj]);
  }
  models.set(shot,{root,parts});return models.get(shot);
 }
 function aim(x,y,z,fov){
  cam.fov=fov;cam.updateProjectionMatrix();cam.lookAt(x,y,z);cam.updateMatrixWorld();
 }
-function modelFrame(o,t,api){
+function modelFrame(o,t,api,opening=false){
  const {root,parts}=build(o);
  if(stageRoot.children[0]!==root){stageRoot.clear();stageRoot.add(root)}
  for(const [p,obj] of parts){
@@ -146,7 +162,7 @@ function modelFrame(o,t,api){
    if(v.z>1||v.z< -1||Math.abs(v.x)>.99||Math.abs(v.y)>.98)continue;
    const w=38*[...p.caption].length+34,px=540*(v.x+1),py=304*(1-v.y);
    const left=Math.max(20,Math.min(1060-w,px-w/2));
-   const top=[py+45,py-99,py+104,py-158].find(y=>y>82&&y<540&&occupied.every(b=>left>b[0]+b[2]+8||left+w+8<b[0]||Math.abs(y-b[1])>56));
+   const top=[py+45,py-99,py+104,py-158].find(y=>y>82&&y<(opening?392:540)&&occupied.every(b=>left>b[0]+b[2]+8||left+w+8<b[0]||Math.abs(y-b[1])>56));
    if(top!==undefined){occupied.push([left,top,w]);api.captions.push([left,top,w,p.caption,px,py]);}
  }
 }
@@ -169,7 +185,7 @@ function screenFrame(o,t,image,api,measure=false){
 export function render(g,o,image,u,d,index,last){
  const t=c01(u/d),k=timing(t),api={};
  sk.target.position.set(0,.85,0);sk.intensity=116;
- if(o.kind==='model')modelFrame(o,t,api);
+ if(o.kind==='model')modelFrame(o,t,api,index===0);
  else if(o.kind==='screen')screenFrame(o,t,image,api);
  else throw Error('缺少建模或镜头数据，检查第 '+(index+1)+' 镜');
  rp.scene=o.kind==='model'?show:scr;
@@ -183,67 +199,156 @@ export function render(g,o,image,u,d,index,last){
 
 // Preview-only observations use the production meshes, animated parent transforms,
 // actual perspective, and canvas font metrics. Never change the artist's framing.
-const inside=v=>v.z>=-1 && v.z<=1 && Math.abs(v.x)<=1 && Math.abs(v.y)<=1;
-function inkSample(obj,root,ray){
- const {w,h,z}=obj.userData.ink;
- const point=(x,y)=>V(x,y,z).applyMatrix4(obj.matrixWorld);
- const points=[point(-w/2,h/2),point(w/2,h/2),point(w/2,-h/2),point(-w/2,-h/2)].map(v=>v.project(cam));
- if(!points.every(inside))return 0;
- const normal=V(0,0,1).transformDirection(obj.matrixWorld);
- if(normal.dot(cam.position.clone().sub(point(0,0)))<=0)return 0;
- // Rays stop before the glyph plane. Ignore ancestors that are hidden this frame.
- const blocked=[-.34,0,.34].filter(k=>{
-   const d=point(w*k,0).sub(cam.position);
-   ray.far=d.length()-.0005;
-   ray.set(cam.position,d.normalize());
-   return ray.intersectObject(root,true).some(({object})=>{
-     if(object===obj||object.parent===obj||object.material.transparent)return false;
-     for(let o=object;o;o=o.parent)if(!o.visible)return false;
-     return true;
-   });
- }).length;
- if(blocked>=2)return 0;
- const height=(a,b)=>Math.hypot(540*(a.x-b.x),304*(a.y-b.y));
- return Math.round(Math.min(height(points[0],points[3]),height(points[1],points[2])));
+const pixel=v=>{
+ const p=v.clone().project(cam);
+ return p.z>=-1&&p.z<=1?[540*(1+p.x),304*(1-p.y)]:null;
+};
+function obstruction(target,meshes,ray,masks,skip){
+ const pt=pixel(target);
+ if(!pt||pt[0]<0||pt[0]>1080||pt[1]<0||pt[1]>608)return '边缘';
+ for(const [l,t,r,b,name] of masks)if(pt[0]>=l&&pt[0]<=r&&pt[1]>=t&&pt[1]<=b)return name;
+ if(target.y<0)return '地面';
+ const d=target.clone().sub(cam.position);
+ ray.far=d.length()-.0004;ray.set(cam.position,d.normalize());
+ for(const hit of ray.intersectObjects(meshes,false)){
+   let o=hit.object;
+   while(o&&o.userData.part===undefined)o=o.parent;
+   if(o&&!skip.has(o.userData.part))return o.userData.part;
+ }
+ return null;
 }
-export function inspect(o,last){
+function coverage(points,meshes,ray,masks,skip){
+ const hits=new Map();
+ for(const target of points){
+   const k=obstruction(target,meshes,ray,masks,skip);
+   if(k!==null)hits.set(k,1+(hits.get(k)||0));
+ }
+ let dominant='',total=0,peak=0;
+ for(const [k,n] of hits){
+   if(n>peak){dominant=k;peak=n}
+   total+=n;
+ }
+ return [Math.round(100*total/Math.max(1,points.length)),dominant];
+}
+function inkSample(obj,meshes,ray,masks){
+ const {w,h,z,dots}=obj.userData.ink;
+ const point=(x,y)=>V(x,y,z).applyMatrix4(obj.matrixWorld);
+ if(V(0,0,1).transformDirection(obj.matrixWorld).dot(cam.position.clone().sub(point(0,0)))<=0)return [0,100,'背向'];
+ const corners=[[-1,1],[1,1],[1,-1],[-1,-1]].map(([x,y])=>pixel(point(x*w/2,h*(y/2-.03))));
+ if(!corners.every(Boolean))return [0,100,'出画'];
+ const [side,loss]=cut(bounds(corners));
+ const [blocked,by]=coverage(dots.map(([x,y])=>point(x,y)),meshes,ray,masks,new Set([obj.userData.part]));
+ const height=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+ const size=Math.round(Math.min(height(corners[0],corners[3]),height(corners[1],corners[2])));
+ return [side||blocked>38?0:size,Math.max(loss,blocked),loss>blocked?side:by];
+}
+function targetFrame(obj,meshes,ray,masks,previous){
+ const skip=new Set(),points=[],landmarks=[];
+ obj.traverseVisible(o=>{
+   if(o.userData.part!==undefined)skip.add(o.userData.part);
+   if(!o.isMesh||o.material.transparent||o.geometry.drawRange.count===0)return;
+   const geo=o.geometry,pos=geo.attributes.position,ix=geo.index;
+   const n=Math.min(geo.drawRange.count,ix?ix.count:pos.count);
+   if(!n)return;
+   for(let i=0;i<32;i++){
+     const j=Math.floor((n-1)*i/31);
+     points.push(V(0,0,0).fromBufferAttribute(pos,ix?ix.getX(j):j).applyMatrix4(o.matrixWorld));
+   }
+   // Compare geometry across time in one camera, so a camera move alone cannot trigger movement.
+   const box=geo.boundingBox,mid=box.getCenter(V(0,0,0));
+   landmarks.push(mid.clone().applyMatrix4(o.matrixWorld));
+   for(const axis of ['x','y','z']){
+     const edge=mid.clone();edge[axis]=box.max[axis];
+     landmarks.push(edge.applyMatrix4(o.matrixWorld));
+   }
+   if(n<(ix?ix.count:pos.count))landmarks.push(points[points.length-1]);
+ });
+ if(!points.length)return null;
+ const projected=points.map(pixel).filter(Boolean);
+ if(!projected.length)return null;
+ const rect=bounds(projected),[side,loss]=cut(rect);
+ const sub=points.filter((_,i)=>i%Math.ceil(points.length/17)===0);
+ const [occ,by]=coverage(sub,meshes,ray,masks,skip);
+ let motion=0;
+ if(previous&&previous.length===landmarks.length){
+   for(let i=0;i<landmarks.length;i++){
+     const a=pixel(previous[i]),b=pixel(landmarks[i]);
+     if(a&&b)motion=Math.max(motion,Math.hypot(b[0]-a[0],b[1]-a[1]));
+   }
+ }else if(previous)motion=100;
+ return {landmarks,rect,info:[loss,side,occ,by,Math.round(Math.min(2000,motion)*10)/10,Math.round(Math.max(rect[2]-rect[0],rect[3]-rect[1]))]};
+}
+function tracked(o){
+ const ids=new Map(o.objects.map((p,i)=>[p.id,i])),selected=new Set();
+ for(const f of o.focus||[]){
+   selected.add(ids.get(f.id));if(f.result)selected.add(ids.get(f.result));
+ }
+ // Unannotated old projects still get motion probes in addition to every text face.
+ for(const [i,p] of o.objects.entries()){
+   if(selected.size>=24)break;
+   if(p.draw||p.window||['at','rot','scale'].some(k=>Array.isArray(p[k]?.[0])))selected.add(i);
+ }
+ return {ids,selected};
+}
+export function inspect(o,last,opening=false,maskAt=()=>[],maps=new Map()){
  if(o.kind==='film')return null;
  const data=[],ray=new T.Raycaster(),frustum=new T.Frustum();
+ const tracks=o.kind==='model'?tracked(o):null,previous=new Map();
  for(let j=0;j<=30;j++){
   const t=j/30,api={};
   if(o.kind==='screen'){
    screenFrame(o,t,{naturalWidth:o.screenAspect,naturalHeight:1},api,true);
    const w=page.scale.x,h=page.scale.y;
    const corners=[[0,h/2],[0,-h/2],[-w/2,0],[w/2,0]].map(([x,y])=>V(x,y,0).project(cam));
-   const [x,y,portion,yaw,pitch]=sample(o.camera,t,o.curve);
-   // A purposeful reveal of the whole display is different from a close-up slipping off one edge.
+   const [,,portion,yaw,pitch]=sample(o.camera,t,o.curve);
    const gap=Math.max(0,304*(1-corners[0].y),304*(1+corners[1].y),
                        540*(1+corners[2].x),540*(1-corners[3].x));
-   data.push(portion<.99&&Math.abs(yaw)<8&&Math.abs(pitch)<8?Math.round(gap):0);
+   const project=([x,y,u,v])=>{
+      const pts=[[x,y],[u,y],[x,v],[u,v]].map(([a,b])=>pixel(V(w*(a-.5),h*(.5-b),0)));
+      return pts.every(Boolean)?bounds(pts):null;
+   };
+   const masks=maskAt(t,api);
+   const focus=(o.focus||[]).map(({box:[x,y,w,h]})=>{
+     const rect=project([x,y,x+w,y+h]);return rect?cut(rect,masks):['出画',100];
+   });
+   const edges=edgeHints(maps.get(-1)||maps.get(j)||[],project,masks);
+   data.push({gap:portion<.99&&Math.abs(yaw)<8&&Math.abs(pitch)<8?Math.round(gap):0,focus,edges});
    continue;
   }
-  modelFrame(o,t,api);
-  const {root,parts}=build(o);
+  modelFrame(o,t,api,opening);
+  const {root,parts}=build(o),masks=maskAt(t,api);
   frustum.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
   let visible=false,buried=0;
-  const ink={};
+  const meshes=[],ink={},loss={},motion={},contacts={},live=new Set();
   root.traverseVisible(child=>{
+   live.add(child);
    if(!child.isMesh||child.material.transparent||child.geometry.drawRange.count===0)return;
    if(!child.geometry.boundingBox)child.geometry.computeBoundingBox();
    const box=child.geometry.boundingBox.clone().applyMatrix4(child.matrixWorld);
    if(box.max.y<0){buried++;return}
-   if(frustum.intersectsBox(box))visible=true;
+   if(frustum.intersectsBox(box)){visible=true;meshes.push(child)}
   });
-  for(let i=0;i<parts.length;i++){
-   const [p,obj]=parts[i];
-   if(!p.text&&!p.caption)continue;
-   let active=true;
-   for(let v=obj;v;v=v.parent)if(!v.visible)active=false;
-   if(!active)continue;
-   if(p.text)ink['t'+i]=inkSample(obj,root,ray);
+  for(const [i,[p,obj]] of parts.entries()){
+   if(!live.has(obj))continue;
+   if(p.text){
+     const [size,pct,by]=inkSample(obj,meshes,ray,masks);ink['t'+i]=size;
+     if(pct)loss[i]=[pct,by];
+   }
    if(p.caption)ink['c'+i]=!last&&api.captions.some(a=>a[3]===p.caption)?34:0;
   }
-  data.push({visible,buried,ink});
+  const rects=new Map();
+  for(const i of tracks.selected){
+    const obj=parts[i][1];
+    const snap=live.has(obj)&&targetFrame(obj,meshes,ray,masks,previous.get(i));
+    if(!snap){previous.delete(i);continue}
+    previous.set(i,snap.landmarks);
+    motion[i]=snap.info;rects.set(i,snap.rect);
+  }
+  for(const [n,f] of (o.focus||[]).entries())if(f.touch){
+    const a=rects.get(tracks.ids.get(f.id)),b=rects.get(tracks.ids.get(f.result));
+    if(a&&b)contacts[n]=Math.round(Math.hypot(Math.max(0,a[0]-b[2],b[0]-a[2]),Math.max(0,a[1]-b[3],b[1]-a[3])));
+  }
+  data.push({visible,buried,ink,loss,motion,contacts});
  }
  return data;
 }

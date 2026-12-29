@@ -1,6 +1,35 @@
-"""Build the shot brief and verify the downloaded AI footage. No network or charging here."""
+"""Choose the first shot from its own fields. Only Jimeng needs a prompt and receipt."""
 import hashlib, json, subprocess as sp
 from pathlib import Path
+
+def mode(m):
+    first=m['shots'][0]
+    if not isinstance(first,dict):
+        raise ValueError('第一镜需填写镜头对象')
+    if first.get('kind')=='film' and first.get('ai') is True:
+        if first.get('file')!='开场.mp4' or 'clip' in first:
+            raise ValueError('即梦开场用 开场.mp4，clip 自动计算')
+        prompt(m)
+        return 'jimeng'
+    if 'opening' in m:
+        raise ValueError('只有即梦真人片需要顶层 opening。场景动画和实拍请去掉此字段。')
+    if first.get('kind')=='model':
+        return 'scene'
+    if first.get('kind')=='film' and first.get('ai') is False:
+        return 'live'
+    raise ValueError('第一镜默认用 model 自行设计场景。明确使用实拍或即梦时才用 film 并如实填 ai。')
+
+def footage(base,path,first,duration):
+    # The trim includes the outgoing wipe. Preserve clips picked for a specific action.
+    receipt=base/'开场记录.json'
+    if receipt.is_file():
+        data=json.loads(receipt.read_text(encoding='utf-8-sig'))
+        if data.get('sha256')==digest(path.read_bytes()):
+            raise ValueError('该文件已绑定为即梦原片，不可标为实拍。请按真实来源填写。')
+    if 'clip' not in first:
+        if duration<4.8:
+            raise ValueError('实拍开场至少需 4.8 秒，含过场余量。可改用默认场景动画。')
+        first['clip']=[0,round(min(duration,7.45),3)]
 
 def prompt(m):
     scene=m.get('opening')
@@ -12,6 +41,10 @@ def prompt(m):
 
 def digest(b):return hashlib.sha256(b).hexdigest()
 def brief(m,base):
+    kind=mode(m)
+    if kind!='jimeng':
+        print('本地场景动画，无需视频素材、即梦或 bind。' if kind=='scene' else '实拍开场已检查，请核对动作和裁切，无需即梦或 bind。')
+        return
     text=prompt(m)
     (base/'开场提示词.txt').write_text(text,encoding='utf8')
     if (base/'开场.mp4').exists():

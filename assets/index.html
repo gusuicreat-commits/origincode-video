@@ -33,6 +33,7 @@ body>*,.l>*{position:absolute}.l{inset:0}canvas{display:block}.c{left:0;right:0;
 </div>
 <script type="module">
 import {render,inspect} from './studio.js';
+import {readRegions} from './visibility.js';
 const classic=new URLSearchParams(location.search).get('type')==='classic';
 document.documentElement.classList.toggle('classic',classic);
 window.seriesFont=classic?'"PingFang SC"':'SeriesSans';
@@ -109,8 +110,16 @@ async function inner(t){
    if(x<1080)g.drawImage(off,x,0,1080-x,608,x,0,1080-x,608);
    if(x>0){const w=g.createLinearGradient(x-150,0,x,0);w.addColorStop(0,'#e2131f00');w.addColorStop(1,'#e2131f66');g.fillStyle=w;g.fillRect(x-150,0,150,608);g.fillStyle='#ff5a62';g.fillRect(x-2,0,4,608)}
   }
+  [h,v]=overlays(o,u,i,api,g);
+ }
+ $('ov').innerHTML=v;$('tx').innerHTML=h;
+}
+// The real overlay markup is also measured in the proof pass.
+function overlays(o,u,i,api,g){
+  let h='',v='';
+  const d=o.d,r=u/d,t=u;
   if(!i){
-   const end=Math.min(4,d-.45),G=g.createLinearGradient(0,330,0,608);G.addColorStop(0,'#0000');G.addColorStop(1,`rgba(0,0,0,${k3(t,1.45,end)*.8})`);g.fillStyle=G;g.fillRect(0,330,1080,278);
+   const end=Math.min(4,d-.45);if(g){const G=g.createLinearGradient(0,330,0,608);G.addColorStop(0,'#0000');G.addColorStop(1,`rgba(0,0,0,${k3(t,1.45,end)*.8})`);g.fillStyle=G;g.fillRect(0,330,1080,278)}
    h+=big(meta.hook,0,452,84,t,1.55,end,{c:1});
   }else if(i===shots.length-1){
    h+=`<div style="position:absolute;left:0;top:0;width:750px;height:608px;background:linear-gradient(90deg,#000d,#0000);opacity:${k3(u,.4,d-.4)}"></div>`+big(meta.echo[0],64,190,66,u,.6,d-.4)+big(meta.echo[1],64,284,66,u,Math.min(2,d*.42),d-.4,{css:'color:#ff3a42;',line:1});
@@ -122,6 +131,8 @@ async function inner(t){
      if(p>0&&p<1)v+=`<circle cx="${x}" cy="${y}" r="${8+p*52}" stroke="#e2131f" stroke-width="5" opacity="${1-p}" fill="none"/>`;
      if(o.note){const right=x<540,[a,b]=pin(api.point,x+(right?130:-130),Math.max(125,Math.min(y-120,460)),o.note,u,d*.57,d-.38,right);v+=a;h+=b}
    }
+  }
+  if(i!==shots.length-1){
    for(const [x,y,w,word,px,py] of api.captions||[]){
      const opacity=k3(u,.12,d-.34);
      v+='<path d="M'+px+' '+py+' L'+(x+w/2)+' '+(py<y?y:y+49)+'" stroke="#ffffff9c" stroke-width="1.6" opacity="'+opacity+'"/>';
@@ -129,12 +140,42 @@ async function inner(t){
    }
   }
   if(!i&&o.ai)h+=' <div class="t" style="font-size:21px;left:20px;top:19px;padding:4px 9px;background:#0009">AI 生成</div>';
- }
- $('ov').innerHTML=v;$('tx').innerHTML=h;
+  if(!i&&!o.ai&&meta.simulated)h+='<div class="t" style="background:#030609b8;right:25px;top:24px;border-radius:4px;font-size:23px;padding:5px 10px">模拟演示</div>';
+  return [h,v];
 }
-
-
-window.inspectFilm=()=>shots.map((shot,i)=>inspect(shot,i===shots.length-1));
+function masks(o,t,i,api){
+ const u=o.d*t,tx=$('tx'),b=$('box').getBoundingClientRect(),result=[];
+ tx.innerHTML=overlays(o,u,i,api,null)[0];
+ for(const el of tx.querySelectorAll('.t')){
+   if(el.style.opacity!=='' && Number(el.style.opacity)<.45)continue;
+   const spans=el.querySelectorAll('span');
+   for(const node of spans.length?spans:[el]){
+     if(node.style.opacity!=='' && Number(node.style.opacity)<.45)continue;
+     const r=node.getBoundingClientRect();
+     result.push([r.left-b.left,r.top-b.top,r.right-b.left,r.bottom-b.top,
+                 spans.length?'大字':el.classList.contains('pin')?'引线标注':'叠字']);
+   }
+ }
+ if(i===1&&u<WIPE)result.push([1080*io(u/WIPE),0,1080,608,'转场']);
+ return result;
+}
+window.inspectFilm=async()=>{
+ const data=[],backup=$('tx').innerHTML;
+ try{
+  for(const [i,shot] of shots.entries()){
+   const maps=new Map();
+   if(shot.kind==='screen'){
+    if(shot.still)maps.set(-1,readRegions(stills.get(i)||await img(shot.still)));
+    else if(shot.frames)for(const j of [3,12,15,21,27,28]){
+      const n=Math.min(shot.frames,Math.floor(shot.d*j+.00001)+1);
+      maps.set(j,readRegions(await img('media/'+i+'/'+n4(n,4)+'.jpg')));
+    }
+   }
+   data.push(inspect(shot,i===shots.length-1,i===0,(t,api)=>masks(shot,t,i,api),maps));
+  }
+  return data;
+ }finally{$('tx').innerHTML=backup}
+};
 window.LEN=LEN;window.SUBS=SUB;
 window.at=async t=>{const jobs=[];
  const m=io((t-HEAD+.3)/.45);$('main').style.opacity=m;$('logo').style.display=$('card').style.display=m<1?'':'none';

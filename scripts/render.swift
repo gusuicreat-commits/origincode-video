@@ -22,7 +22,7 @@ NSApplication.shared.setActivationPolicy(.prohibited)
   if bad > 0 {exit(3)}
   if out.lastPathComponent == "sample" {
     do {
-      guard let info = try await w.evaluateJavaScript("JSON.stringify(window.inspectFilm())") as? String else { exit(4) }
+      guard let info = try await w.callAsyncJavaScript("return JSON.stringify(await window.inspectFilm())", arguments: [:], in: nil, contentWorld: .page) as? String else { exit(4) }
       try info.write(to: out.appendingPathComponent("sight.json"), atomically:true, encoding:.utf8)
     } catch {print("检查三维取景失败",error);exit(4)}
   }
