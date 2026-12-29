@@ -55,9 +55,9 @@ if(hasPartner){
  }
 }
 const rise=(e,p,d=24)=>{const k=out(p);e.style.opacity=k;e.style.transform=`translateY(${(1-k)*d}px)`};
-// 标志：白底原图抠出来，黑线换成白线，去掉投影
+// 顶栏和片尾共用完整图标。扫描整张白底原图，用前景范围取边界，保留底部横线。
 function icon(m){const c=document.createElement('canvas');c.width=m.naturalWidth;c.height=m.naturalHeight;const g=c.getContext('2d');g.drawImage(m,0,0);const d=g.getImageData(0,0,c.width,c.height),p=d.data;let L=1e9,R=0,A=1e9,B=0;
- for(let i=0;i<p.length;i+=4){const mx=Math.max(p[i],p[i+1],p[i+2]),mn=Math.min(p[i],p[i+1],p[i+2]),sat=mx-mn,gr=c01((sat-35)/40),dk=c01((125-mx)/50),a=Math.max(gr,dk),n=i/4,x=n%c.width,y=n/c.width|0;if(y>830){p[i+3]=0;continue}
+ for(let i=0;i<p.length;i+=4){const mx=Math.max(p[i],p[i+1],p[i+2]),mn=Math.min(p[i],p[i+1],p[i+2]),sat=mx-mn,gr=c01((sat-35)/40),dk=c01((125-mx)/50),a=Math.max(gr,dk),n=i/4,x=n%c.width,y=n/c.width|0;
   [p[i],p[i+1],p[i+2]]=gr>dk?[98,179,85]:[255,255,255];p[i+3]=a*255;if(a>.8){L=Math.min(L,x);R=Math.max(R,x);A=Math.min(A,y);B=Math.max(B,y)}}
  g.putImageData(d,0,0);return{c,L,A,w:R-L+1,h:B-A+1}}
 // 赛事名：深色底原图按亮度抠

@@ -1,6 +1,6 @@
 # 中源黑客松 · 项目宣传片
 
-[下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.1.0](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.1.0)
+[下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.1.1](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.1.1)
 
 **Codex、Claude Code、Gemini CLI 和 VS Code 中的 GitHub Copilot 都可以按下表配置。** Windows 和 macOS 共用一个安装包。其他 AI Agent 只要能读取 [SKILL.md](SKILL.md)、读写项目文件并运行本地命令，也能按步骤制作。纯聊天助手可以协助写分镜，无法直接在你的电脑上导出视频。
 
@@ -46,7 +46,7 @@
 
 手动安装时，下载[最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip)，将完整的 `origincode-video` 文件夹放入上表对应的个人技能目录。确认目录结构为 `个人技能目录/origincode-video/SKILL.md`，同级保留 `scripts`、`assets`、`references` 和 `series.json`。已有同名手动安装目录时请先将它备份到技能目录外。
 
-下方命令以 Codex 和 Gemini CLI 共用的 `.agents/skills` 为例。**其他 Agent 按上表修改第一行的安装路径。** 已解压 ZIP 的用户跳过 `git clone` 一行。Git 默认获取 `main` 分支，固定版本可下载 [v1.1.0 安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.1.0/origincode-video.zip)。
+下方命令以 Codex 和 Gemini CLI 共用的 `.agents/skills` 为例。**其他 Agent 按上表修改第一行的安装路径。** 已解压 ZIP 的用户跳过 `git clone` 一行。Git 默认获取 `main` 分支，固定版本可下载 [v1.1.1 安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.1.1/origincode-video.zip)。
 
 ### Windows · PowerShell
 
