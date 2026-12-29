@@ -4,6 +4,12 @@
 
 **Codex、Claude Code、Gemini CLI 和 VS Code 中的 GitHub Copilot 都可以按下表配置。** Windows 和 macOS 共用一个安装包。其他 AI Agent 只要能读取 [SKILL.md](SKILL.md)、读写项目文件并运行本地命令，也能按步骤制作。纯聊天助手可以协助写分镜，无法直接在你的电脑上导出视频。
 
+### v1.1.1 修复了中源黑客松标志底部缺横线的问题
+
+原图的底边一直是完整的。旧版取图时裁掉了最下方一横，正文顶部和片尾都会受影响。新版按完整图形范围绘制，保留原来的位置和尺寸。在 RTX 5070 上抽查了编码后的正文顶部 63 帧、片尾 57 帧，两处底边都已闭合。
+
+**已经装过旧版的同学**请更新本地 Skill，使用远程渲染时两台电脑都要更新。已导出的 MP4 不会自动变化。需要修复旧片时，用新版从原工程重新渲染并复审即可，无需重录旁白。
+
 ### 复制给 AI 安装
 
 > 请从 https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip 下载最新版，把完整的 origincode-video 文件夹安装到你支持的个人技能目录，再用 Python 运行安装目录里的 scripts/film.py doctor，告诉我还缺什么。
