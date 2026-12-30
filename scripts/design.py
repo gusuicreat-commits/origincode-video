@@ -69,7 +69,7 @@ def piece(p,ids):
     need(isinstance(p,dict),"构件须为对象")
     s=p.get('shape')
     need(isinstance(s,str) and s in SHAPES,'shape 选 '+', '.join(sorted(SHAPES)))
-    extra=set(p)-{'id','shape','parent','at','rot','scale','mat','size','points','faces','draw','pose','text','caption','window'}
+    extra=set(p)-{'id','shape','parent','at','rot','scale','mat','size','points','faces','draw','pose','text','caption','window','follow'}
     need(not extra,'不认识的构件字段 '+str(sorted(extra)))
     if 'parent' in p:need(p['parent'] in ids,'parent 必须引用前面已声明的 id')
     if 'id' in p:
@@ -104,6 +104,44 @@ def piece(p,ids):
     need('faces' not in p or s=='mesh','faces 只用于 mesh')
     need('pose' not in p or s=='person','pose 只用于 person')
 
+def attachments(objects):
+    """Follow references can point forward. Parents plus all links must form a DAG."""
+    lookup={p['id']:i for i,p in enumerate(objects) if 'id' in p}
+    deps=[[] for p in objects]
+    for i,p in enumerate(objects):
+        if 'parent' in p:deps[i].append(lookup[p['parent']])
+        if 'follow' not in p:continue
+        msg=f'构件 {i+1} 的 follow'
+        links=p['follow']
+        need(isinstance(links,list) and 1<=len(links)<=64,msg+' 填 1~64 段动作')
+        last=-1
+        for j,f in enumerate(links,1):
+            name=msg+f' 第 {j} 段'
+            need(isinstance(f,dict) and ('path' in f)!=('target' in f),name+' 选 path 或 target 之一')
+            along='path' in f
+            allowed={'path','range'} if along else {'target','point'}
+            need(not set(f)-allowed-{'during','anchor'},name+' 字段有误，请检查路径与目标的参数')
+            ref=f.get('path',f.get('target'))
+            need(isinstance(ref,str) and ref in lookup,name+' 引用本镜已有的 id')
+            dest=objects[lookup[ref]]
+            deps[i].append(lookup[ref])
+            if along:
+                need(dest['shape']=='tube',name+' 的 path 要指向 tube')
+                if 'range' in f:need('draw' not in dest and vector(f['range'],2,0,1),name+' 的 range 限未设 draw 的路径，填起止比例')
+                if 'draw' in dest:need(f.get('during',dest['draw'])==dest['draw'],name+' 与 draw 共用时段，去掉 during 或使两者相同')
+            for k in ('point','anchor'):
+                if k in f:need(vector(f[k],3),name+' 的 '+k+' 填三个局部坐标')
+            t=f.get('during',dest.get('draw',[0,1]) if along else [0,1])
+            need(vector(t,2,0,1) and last<=t[0]<t[1],name+' 时段须在 0~1 内，按时间排列且不重叠')
+            last=t[1]
+    done=set()
+    def visit(i,stack):
+        if i in done:return
+        need(i not in stack,f'构件 {i+1} 的 follow 与父子关系形成循环，请改用独立的参照物')
+        for j in deps[i]:visit(j,stack|{i})
+        done.add(i)
+    for i in range(len(objects)):visit(i,set())
+
 def model(o):
     objects=o.get('objects')
     need(isinstance(objects,list) and 1<=len(objects)<=256,"请自行建模。objects 需要 1~256 个构件")
@@ -112,13 +150,14 @@ def model(o):
         try:piece(p,ids)
         except (TypeError,ValueError) as e:raise ValueError(f"构件 {i+1}：{e}") from e
     need(any(p['shape']!='group' for p in objects),'不能只有空组')
+    attachments(objects)
     camera(o)
 
 def variety(shots):
     used={};scenes={};errors=[]
     for i,o in enumerate(shots,1):
         k=o['kind']
-        if k=='film':continue
+        if k in ('film','canvas'):continue
         path=tuple(tuple(round(x,3) for x in sample(o['camera'],t/8,o.get('curve','smooth'))) for t in range(9))
         if (k,path) in used and len(set(path))>1:
             errors.append(f"镜头 {i} 和 {used[k,path]} 的运镜相同，请按各自要展示的动作重新选机位、路径和停留")

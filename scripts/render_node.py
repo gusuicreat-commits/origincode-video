@@ -1,8 +1,8 @@
 """Optional private Mac -> Windows visual renderer. Only explicit local bindings.
-The node receives the visual plan, referenced images/videos and event logo.
+The node receives the visual plan, including drawing source, referenced images/videos and event logo.
 No project tree, narration cache, prompt, API credential or shell code is packed."""
 import sys
-import base64, zlib
+import base64, zlib, hashlib
 from contextlib import contextmanager
 sys.dont_write_bytecode=True
 from pathlib import Path
@@ -53,37 +53,113 @@ def recv(stream):
     return json.loads(line)
 
 
-def blob(stream,path,token):
-    send(stream,dict(file=token,sha=review.digest(path),length=path.stat().st_size))
+BLOCK=256*1024
+MAX_BYTES=4*1024**3
+
+
+def prefix(path,size):
+    h=hashlib.sha256()
     with path.open('rb') as src:
-        shutil.copyfileobj(src,stream,length=256*1024)
+        while size:
+            buf=src.read(min(BLOCK,size))
+            if not buf:return None
+            size-=len(buf)
+            h.update(buf)
+    return h.hexdigest()
+
+
+def partial(dest):
+    # Neither peer may supply a path. Only data in this job's private cache is eligible.
+    part=dest.with_name(dest.name+'.partial')
+    meta=dest.with_name(dest.name+'.resume')
+    for f in (part,meta):
+        NEED(not f.is_symlink() and (not f.exists() or (f.is_file() and f.stat().st_nlink==1)),
+             '续传缓存须为本任务的普通文件')
+    return part,meta
+
+
+def offer(dest):
+    part,meta=partial(dest)
+    if not part.exists() or not meta.exists():return {}
+    try:
+        if meta.stat().st_size>256:return {}
+        sha,length=json.loads(meta.read_bytes())
+        pos=part.stat().st_size
+        if (not isinstance(sha,str) or not re.fullmatch('[a-f0-9]{64}',sha)
+                or type(length)!=int or not 0<pos<=length<=MAX_BYTES):return {}
+        return dict(sha=sha,length=length,pos=pos,prefix=review.digest(part))
+    except (OSError,ValueError,TypeError):
+        return {}
+
+
+def resume_set(cache):
+    files={name:cache/name for name in BOARDS}
+    for part in cache.glob('*.mp4.partial'):
+        if re.fullmatch('[0-9a-f]{64}',part.name[:-12]):
+            dest=part.with_suffix('')
+            files[dest.stem]=dest
+    return {k:v for k,dest in files.items() if (v:=offer(dest))}
+
+
+def blob(stream,path,token,resume=None):
+    sha=review.digest(path)
+    length=path.stat().st_size
+    pos=0
+    if isinstance(resume,dict) and resume.get('sha')==sha and resume.get('length')==length:
+        n=resume.get('pos')
+        if type(n)==int and 0<n<=length and prefix(path,n)==resume.get('prefix'):
+            pos=n
+    send(stream,dict(file=token,sha=sha,length=length,offset=pos))
+    with path.open('rb') as src:
+        src.seek(pos)
+        while buf:=src.read(BLOCK):
+            view=memoryview(buf)
+            while view:
+                written=stream.write(view)
+                if not written:raise ConnectionError('节点写入中断')
+                view=view[written:]
     stream.flush()
+    return pos
 
 
 def receive(stream,header,dest):
-    left=header['length']
-    NEED(type(left) is int and 0<left<=4*1024**3,'远程文件大小异常')
-    with tempfile.NamedTemporaryFile(dir=dest.parent,delete=False) as part:
-        temp=Path(part.name)
-    try:
-        with temp.open('wb') as f:
-            while left:
-                b=stream.read(min(left,256*1024))
-                if not b:
-                    raise ConnectionError('远程传输中断')
-                f.write(b)
-                left-=len(b)
-        NEED(review.digest(temp)==header['sha'],'传输校验失败')
-        shotcache.install(temp,dest)
-    finally:
-        temp.unlink(missing_ok=True)
+    size=header['length']
+    pos=header.get('offset',0)
+    sha=header['sha']
+    NEED(type(size) is int and 0<size<=MAX_BYTES and type(pos) is int and 0<=pos<=size,'远程文件大小或续传位置异常')
+    NEED(isinstance(sha,str) and re.fullmatch('[a-f0-9]{64}',sha),'远程文件摘要异常')
+    part,meta=partial(dest)
+    if pos:
+        have=offer(dest)
+        NEED(have.get('sha')==sha and have['length']==size and have['pos']==pos,'本地断点已改变，请重试同一任务')
+        print(f'续传已核对的前 {pos} / {size} 字节。',flush=True)
+    else:
+        # Discard a stale prefix before recording the new content identity.
+        part.unlink(missing_ok=True)
+        review.save(meta,[sha,size])
+    left=size-pos
+    read=getattr(stream,'read1',stream.read)
+    with part.open('ab' if pos else 'xb') as f:
+        while left:
+            b=read(min(left,BLOCK))
+            if not b:
+                raise ConnectionError(f'传输中断，已保存 {size-left} / {size} 字节')
+            f.write(b)
+            left-=len(b)
+    if part.stat().st_size!=size or review.digest(part)!=sha:
+        part.unlink(missing_ok=True)
+        meta.unlink(missing_ok=True)
+        raise ConnectionError('传输校验失败，已移除损坏的断点')
+    shotcache.install(part,dest)
+    meta.unlink(missing_ok=True)
+    return pos
 
 
 def media_inputs(m,base,p,tmp):
     paths={}
     media={}
     for i,(raw,shot) in enumerate(zip(m['shots'],p['shots'])):
-        if 'file' not in raw:
+        if 'file' not in raw or raw.get('kind')=='canvas':
             continue
         src=(tmp/f'p{i}.png') if 'still' in shot else (base/raw['file']).resolve()
         NEED(src.is_file() and not src.is_symlink() and
@@ -99,7 +175,7 @@ def media_inputs(m,base,p,tmp):
 
 
 def ssh(cfg):
-    return ['ssh','-T','-o','BatchMode=yes','-o','ConnectTimeout=15','-o','ServerAliveInterval=15',
+    return ['ssh','-T','-o','BatchMode=yes','-o','ConnectTimeout=65','-o','ServerAliveInterval=15',
             '-o','ServerAliveCountMax=4','-F',cfg['sshConfig'],cfg['host'],
             r'python -B -X utf8 -u "%USERPROFILE%\.codex\skills\origincode-video\scripts\render_node.py"']
 
@@ -109,12 +185,15 @@ def dispatch(cfg,action,base=None,tmp=None,p=None,cache=None,media=None,paths=No
     if base:
         request['job']=review.key([str(base),cfg['project']])
     if p:
-        request.update(plan=p,media=media,have=[f.stem for f in cache.glob('*.mp4')
-                        if re.fullmatch('[0-9a-f]{64}',f.stem) and shotcache.valid(f)])
+        request.update(plan=p,media=media)
     print('专用渲染节点，必须使用',cfg['gpu'],'，不回退本机出图。',flush=True)
     # Reconnect only the read/render operation. Keep verified parts across disconnects.
     elapsed=time.monotonic()
-    for retry in range(2):
+    savings={}
+    for retry in range(4):
+        if p:
+            request['resume']=resume_set(cache)
+            request['have']=[f.stem for f in cache.glob('*.mp4') if re.fullmatch('[0-9a-f]{64}',f.stem) and shotcache.valid(f)]
         try:
             with sp.Popen(ssh(cfg),stdin=sp.PIPE,stdout=sp.PIPE) as proc:
                 try:
@@ -126,14 +205,15 @@ def dispatch(cfg,action,base=None,tmp=None,p=None,cache=None,media=None,paths=No
                         if 'need' in msg:
                             token=msg['need']
                             NEED(token in paths,'节点请求了未声明的文件')
-                            blob(proc.stdin,paths[token],token)
+                            savings['up',token]=blob(proc.stdin,paths[token],token,msg.get('resume'))
                         elif 'file' in msg:
                             token=msg['file']
                             if token in BOARDS:
-                                receive(proc.stdout,msg,tmp/token)
+                                savings['down',token]=receive(proc.stdout,msg,cache/token)
+                                shutil.copyfile(cache/token,tmp/token)
                             else:
                                 NEED(re.fullmatch('[0-9a-f]{64}',token),'区段编号异常')
-                                receive(proc.stdout,msg,cache/(token+'.mp4'))
+                                savings['down',token]=receive(proc.stdout,msg,cache/(token+'.mp4'))
                         elif 'done' in msg:
                             break
                         else:
@@ -144,6 +224,8 @@ def dispatch(cfg,action,base=None,tmp=None,p=None,cache=None,media=None,paths=No
                         return
                     stats=msg['done']
                     NEED(cfg['gpu'].lower() in stats['device'].lower(),'没有得到指定显卡的出图凭据')
+                    stats['transfer']=dict(reconnects=retry,resumedFiles=sum(1 for x in savings.values() if x),
+                                           skippedBytes=sum(savings.values()))
                     stats['remoteTotalSeconds']=round(time.monotonic()-elapsed,2)
                     print('已校验远端画面。节点绘制与编码',stats['seconds'],'秒，含连接与传输',stats['remoteTotalSeconds'],'秒。',flush=True)
                     expected=[part[3] for part in shotcache.ranges(p,media,stats['signature'])]
@@ -157,12 +239,10 @@ def dispatch(cfg,action,base=None,tmp=None,p=None,cache=None,media=None,paths=No
                     if proc.poll() is None:
                         proc.kill()
         except (ConnectionError,BrokenPipeError) as exc:
-            if retry:
-                raise ValueError('远程节点仍无法连接，保留已完成区段。'+str(exc)) from exc
-            if p:
-                request['have']=[f.stem for f in cache.glob('*.mp4') if shotcache.valid(f)]
-            print('正在重连同一渲染节点，保留已校验区段。',flush=True)
-            time.sleep(1)
+            if retry==3:
+                raise ValueError('重连失败。已保留完整区段和未完成文件，恢复连接后重跑原命令。'+str(exc)) from exc
+            print(f'{exc}。准备第 {retry+1} 次重连，核对断点并复用已完成区段。',flush=True)
+            time.sleep(2**(retry+1))
 
 
 @contextmanager
@@ -239,7 +319,7 @@ def worker(inp,out):
         NEED(re.fullmatch('[a-f0-9]{64}',token),'画面文件摘要无效')
         path=root/(token+'.input')
         if not path.is_file() or path.is_symlink() or review.digest(path)!=token:
-            send(out,dict(need=token))
+            send(out,dict(need=token,resume=offer(path)))
             h=recv(inp)
             NEED(h['file']==h['sha']==token,'素材与声明不符')
             receive(inp,h,path)
@@ -264,7 +344,7 @@ def worker(inp,out):
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as queue:
             sends=[]
             def emit(token,path):
-                sends.append(queue.submit(blob,out,path,token))
+                sends.append(queue.submit(blob,out,path,token,a.get('resume',{}).get(token)))
             wait_start=time.monotonic()
             with render_slot():
                 queue_seconds=round(time.monotonic()-wait_start,2)
@@ -274,7 +354,7 @@ def worker(inp,out):
             for future in sends:
                 future.result()
         for name in BOARDS:
-            blob(out,tmp/name,name)
+            blob(out,tmp/name,name,a.get("resume",{}).get(name))
         stats['loadBefore']=load.strip()
         raw=json.dumps(samples,separators=(',',':'),ensure_ascii=False).encode('utf8')
         NEED(len(raw)<LIMIT,'取景数据过长')

@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from itertools import groupby
 import design
+import framing
 
 
 def validate(shot):
@@ -71,22 +72,7 @@ def clipped_percent(corners):
     return max(0,min(100,round(100*(1-area(poly)/full))))
 
 
-def screen_corners(shot, box, t):
-    """Mirror screenFrame's target, yaw, pitch and perspective."""
-    import math
-    x,y,w,h=box
-    u,v,width,yaw,pitch=design.sample(shot['camera'],t,shot.get('curve','smooth'))
-    cy,sy=math.cos(math.radians(yaw)),math.sin(math.radians(yaw))
-    cp,sp=math.cos(math.radians(pitch)),math.sin(math.radians(pitch))
-    aspect_view=1350/760
-    pts=[]
-    for xx,yy in ((x,y),(x+w,y),(x+w,y+h),(x,y+h)):
-        dx,dy=xx-u,(v-yy)/shot['screenAspect']
-        den=width-2*aspect_view*math.tan(math.radians(16.5))*(dx*sy*cp+dy*sp)
-        if den<=0:
-            return []
-        pts.append((.5+dx*cy/den,.5-(dy*cp-dx*sy*sp)*aspect_view/den))
-    return pts
+screen_corners=framing.corners
 
 
 def shot_bounds(shot, focus):
@@ -141,8 +127,12 @@ def inspect(shot, data, start=0):
                 period=f'{start+first/30:.2f}–{start+final/30:.2f} 秒'
                 floor=min(loss for _,loss in trajectory)
                 if len(trajectory)>=3 and floor>=15:
-                    blockers.append(f'画面裁切 · 重点区域 {n+1} · {period}，连续 {len(trajectory)} 帧都至少有 {floor}% 面积在画外。按完整内容重新核对构图和阅读时段')
+                    blockers.append(f'画面裁切 · 重点区域 {n+1} · {period}，连续 {len(trajectory)} 帧都至少有 {floor}% 面积在画外。按完整内容重新核对构图和阅读时段'+framing.advice(shot,f['box'],[k for k,_ in trajectory]))
                     continue
+                missing=[k for k,loss in trajectory if loss>=7]
+                if missing:
+                    worst=max(trajectory,key=lambda row:row[1])
+                    notes.append(f'画面裁切 · 重点区域 {n+1} · {start+worst[0]/30:.2f} 秒最多约 {worst[1]}% 在画外，若此处需要读全'+framing.advice(shot,f['box'],[k for k,_ in trajectory]))
                 if len(js)<3:
                     notes.append(f'重点区域 {n+1} · {period}，仅 {len(trajectory)} 帧。已逐帧检查边界，需核对阅读时间和叠字遮挡')
             if not js:
@@ -186,7 +176,7 @@ def inspect(shot, data, start=0):
             peak=max(v for j,v in pairs if j in span)
             who=source(shot,by)
             mode=f'画面裁切 · {who}边' if by in ('左','右','上','下') else f'物体遮挡 · {who}'
-            risks.append((len(span)*peak, f"{mode} · {when(span)}，构件 {i+1}「{p['text']}」局部受影响，最高约 {peak}%，核对有效阅读时间"))
+            risks.append((len(span)*peak, f"{mode} · {when(span)}，构件 {i+1}「{p['text']}」局部受影响，最高约 {peak}%，核对有效阅读时间"+(framing.model_advice(shot,data,'t'+str(i),span) if by in ('左','右','上','下') else '。可错开遮挡时段或调整相对位置')))
     notes.extend(s for _,s in sorted(risks,reverse=True)[:4])
     # Optional artist-selected subjects. Hide/reveal and purposeful motion outside
     # a declared interval are free. Missing samples do not create a false pass.
@@ -213,12 +203,12 @@ def inspect(shot, data, start=0):
             name=label(shot,k)
             if not spans[k]:
                 severe=len(js)>=3 and all(v is None or v[0]==100 or v[2]==100 for _,v in vals)
-                (blockers if severe else notes).append(f'动作表达 · {when(js)}，重点 {name} 未获得可辨样本，核对显隐、尺寸、遮挡和相机')
+                (blockers if severe else notes).append(f'动作表达 · {when(js)}，重点 {name} 未获得可辨样本，核对显隐、尺寸、遮挡和相机'+framing.model_advice(shot,data,k,cut))
             elif len(cover)>=3:
                 obstacle=Counter(data[j]['motion'][k][3] for j in cover).most_common(1)[0][0]
                 notes.append(f'物体遮挡 · {when(cover)}，{name} 被 {source(shot,obstacle)} 遮住一部分，确认关键变化仍可见')
             elif len(cut)>=3:
-                notes.append(f'画面裁切 · {when(cut)}，{name} 部分离开画幅，核对是否遗漏关键信息')
+                notes.append(f'画面裁切 · {when(cut)}，{name} 部分离开画幅，核对是否遗漏关键信息'+framing.model_advice(shot,data,k,cut))
         if not result:
             continue
         moves=[j for j in js if data[j]['motion'].get(actor,[0]*6)[4]>=1]

@@ -32,6 +32,7 @@ body>*,.l>*{position:absolute}.l{inset:0}canvas{display:block}.c{left:0;right:0;
  <div class="c" id="z1" style="top:1352px;font-size:50px;font-weight:600;color:#fff;letter-spacing:.05em"><span data-bind="sign"></span></div><div class="c" id="z4" style="top:1520px;font-size:34px;color:#cfd8d0;letter-spacing:.06em"><span data-bind="by"></span></div><div class="c foot" id="z2" style="top:1452px"><span data-bind="footer"></span></div><div class="c" id="z3" style="top:1610px;font-size:36px;color:#93a096;letter-spacing:.3em;text-indent:.3em">感谢观看</div></div>
 </div>
 <script type="module">
+import {paint,inspectDrawing} from './canvas.js';
 import {render,inspect} from './studio.js';
 import {readRegions} from './visibility.js';
 const classic=new URLSearchParams(location.search).get('type')==='classic';
@@ -81,7 +82,9 @@ const tag=(s,t,a,b,y=30)=>{const p=k3(t,a,b);return p<=0?'':`<div class="t tag" 
 const pin=(P,X,Y,s,t,a,b,right=1)=>{const p=k3(t,a,b);if(p<=0||!P)return['',''];const k=out((t-a)/.5),mx=P[0]+(X-P[0])*k,my=P[1]+(Y-P[1])*k;return[`<g opacity="${p}"><circle cx="${P[0]}" cy="${P[1]}" r="5" fill="#ff3a42"/><circle cx="${P[0]}" cy="${P[1]}" r="${6+16*((t*1.1)%1)}" fill="none" stroke="#ff3a42" stroke-width="1.5" opacity="${1-(t*1.1)%1}"/><path d="M${P[0]} ${P[1]}L${mx} ${my}" stroke="#ffffffb0" stroke-width="1.6"/></g>`,`<div class="t pin" style="${right?`left:${X+12}px`:`right:${1080-X+12}px`};top:${Y-20}px;opacity:${out((t-a-.25)/.4)*p}">${s}</div>`]};
 const stills=new Map(),off=document.createElement("canvas");off.width=1080;off.height=608;
 const previous=off.getContext('2d'),WIPE=.85;
+let heldDrawing=false;
 async function drawStage(g,o,u,i){
+ if(o.kind==='canvas')return paint(g,o,u,i);
  let im=null;
  if(o.frames)im=await img('media/'+i+'/'+n4(Math.min(o.frames,Math.floor(u*30+.00001)+1),4)+'.jpg');
  else if(o.still){if(!stills.has(i))stills.set(i,await img(o.still));im=stills.get(i)}
@@ -105,7 +108,7 @@ async function inner(t){
  else{
   const api=await drawStage(g,o,u,i);
   if(i===1&&u<WIPE){
-   await drawStage(previous,shots[0],shots[0].d+u,0);
+   if(!heldDrawing){await drawStage(previous,shots[0],shots[0].d+u,0);heldDrawing=shots[0].kind==='canvas'}
    const x=1080*io(u/WIPE);
    if(x<1080)g.drawImage(off,x,0,1080-x,608,x,0,1080-x,608);
    if(x>0){const w=g.createLinearGradient(x-150,0,x,0);w.addColorStop(0,'#e2131f00');w.addColorStop(1,'#e2131f66');g.fillStyle=w;g.fillRect(x-150,0,150,608);g.fillStyle='#ff5a62';g.fillRect(x-2,0,4,608)}
@@ -163,6 +166,7 @@ window.inspectFilm=async()=>{
  const data=[],backup=$('tx').innerHTML;
  try{
   for(const [i,shot] of shots.entries()){
+   if(shot.kind==='canvas'){data.push(await inspectDrawing(shot,i,t=>masks(shot,t,i,{})));continue}
    const maps=new Map();
    if(shot.kind==='screen'){
     if(shot.still)maps.set(-1,readRegions(stills.get(i)||await img(shot.still)));

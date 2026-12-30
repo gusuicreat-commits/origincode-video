@@ -13,11 +13,11 @@ def mode(m):
         return 'jimeng'
     if 'opening' in m:
         raise ValueError('只有即梦真人片需要顶层 opening。场景动画和实拍请去掉此字段。')
-    if first.get('kind')=='model':
+    if first.get('kind') in ('canvas','model'):
         return 'scene'
     if first.get('kind')=='film' and first.get('ai') is False:
         return 'live'
-    raise ValueError('第一镜默认用 model 自行设计场景。明确使用实拍或即梦时才用 film 并如实填 ai。')
+    raise ValueError('第一镜默认用 canvas 绘制，也能用 model 自行建模。明确使用实拍或即梦时才用 film 并如实填 ai。')
 
 def footage(base,path,first,duration):
     # The trim includes the outgoing wipe. Preserve clips picked for a specific action.

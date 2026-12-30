@@ -1,4 +1,4 @@
-"""Offline checks for the three first-shot sources and cross-version retakes."""
+"""Offline checks for first-shot sources and cross-version retakes."""
 from pathlib import Path
 from unittest.mock import patch
 import contextlib, io, sys, tempfile, unittest
@@ -73,7 +73,7 @@ class OpeningTest(unittest.TestCase):
             fresh=credits.read(target/'film.json')
             self.assertNotIn('opening',fresh)
             self.assertFalse(list(target.glob('开场*')))
-            self.assertEqual(fresh['shots'][0],dict(kind='model',say=shot['say'],objects=[],camera=[]))
+            self.assertEqual(fresh['shots'][0],dict(kind='canvas',say=shot['say'],file='scene.js'))
             fresh['shots'][0]=shot
             for x,y in zip(fresh['shots'],self.data['shots']):
                 if x.get('camera')==[]:x.update({k:y[k] for k in ('objects','camera') if k in y})
@@ -96,3 +96,49 @@ class OpeningTest(unittest.TestCase):
             target=self.root/'keep'
             retake.prepare(old,target,keep_opening=True)
             self.assertEqual(credits.read(target/'film.json')['shots'][0],self.data['shots'][0])
+
+    def pencil(self,index=0):
+        old=self.data['shots'][index]
+        name='draw'+str(index)+'.js'
+        self.data['shots'][index]=dict(say=old['say'],kind='canvas',file=name,
+              focus=[{'box':[.2,.4,.1,.2],'during':[.1,.98]}])
+        path=self.base/name
+        path.write_text('function draw(g,t,d){g.fillRect(t,'+str(index)+',100,100)}')
+        return path
+
+    def test_drawn_scene_no_model_quota_and_source_guards(self):
+        for i in (0,1,2,4,5,6,7): last=self.pencil(i)
+        film.validate(self.data,self.base,'plan')
+        self.assertEqual(opening.mode(self.data),'scene')
+        last.write_text('function draw( {')
+        with self.assertRaisesRegex(ValueError,'镜头 8.*脚本语法'):film.validate(self.data,self.base,'plan')
+        last.write_bytes((self.base/'draw0.js').read_bytes())
+        with self.assertRaisesRegex(ValueError,'镜头 8.*源码相同'):film.validate(self.data,self.base,'plan')
+        self.data['shots'][7]['file']='../outside.js'
+        (self.root/'outside.js').write_text('function draw(){}')
+        with self.assertRaisesRegex(ValueError,'镜头 8.*目录'):film.validate(self.data,self.base,'plan')
+
+    def test_retake_keeps_drawing_only_when_requested(self):
+        ink=self.pencil()
+        old=self.base/'film.json'
+        credits.write(old,self.data)
+        (self.base/'.live').mkdir()
+        with patch.object(film,'generate',return_value=[]):
+            keep=self.root/'keep'
+            retake.prepare(old,keep,keep_opening=True,answer=('演示',[],'',False))
+            m=credits.read(keep/'film.json')
+            copy=keep/m['shots'][0]['file']
+            self.assertEqual(copy.read_bytes(),ink.read_bytes())
+            for a,b in zip(m['shots'][1:],self.data['shots'][1:]):
+                for k in ['objects','camera']:
+                    if k in b:a[k]=b[k]
+            film.validate(m,keep,'plan')
+            copy.write_text('function draw(g,t,d){g.fillRect(0,t,10,10)}')
+            with self.assertRaisesRegex(ValueError,'还原首镜'):film.validate(m,keep,'plan')
+            auto=self.root/'new'
+            retake.prepare(old,auto)
+            self.assertEqual(credits.read(auto/'film.json')['shots'][0]['file'],'scene.js')
+            self.assertFalse((auto/'scene.js').exists())
+            other=self.root/'model'
+            retake.prepare(old,other,opening_kind='model')
+            self.assertEqual(credits.read(other/'film.json')['shots'][0]['kind'],'model')

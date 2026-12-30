@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {bindMotion} from './follow.js';
 import {cut,bounds,edgeHints} from './visibility.js';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
@@ -131,13 +132,13 @@ function build(shot){
    const obj=make(p);if(p.id)ids.set(p.id,obj);
    obj.userData.part=parts.length;(p.parent?ids.get(p.parent):root).add(obj);parts.push([p,obj]);
  }
- models.set(shot,{root,parts});return models.get(shot);
+ models.set(shot,{root,parts,follow:bindMotion(parts,ids)});return models.get(shot);
 }
 function aim(x,y,z,fov){
  cam.fov=fov;cam.updateProjectionMatrix();cam.lookAt(x,y,z);cam.updateMatrixWorld();
 }
 function modelFrame(o,t,api,opening=false){
- const {root,parts}=build(o);
+ const {root,parts,follow}=build(o);
  if(stageRoot.children[0]!==root){stageRoot.clear();stageRoot.add(root)}
  for(const [p,obj] of parts){
    obj.position.set(...sample(p.at||[0,0,0],t));
@@ -149,6 +150,7 @@ function modelFrame(o,t,api,opening=false){
      obj.geometry.setDrawRange(0,Math.floor(n*k/60)*60);
    }
  }
+ follow(t);
  const [a,b,c,x,y,z,f]=sample(o.camera,t,o.curve);
  cam.position.set(a,b,c);aim(x,y,z,f);
  root.updateMatrixWorld(true);
@@ -236,11 +238,11 @@ function inkSample(obj,meshes,ray,masks){
  if(V(0,0,1).transformDirection(obj.matrixWorld).dot(cam.position.clone().sub(point(0,0)))<=0)return [0,100,'背向'];
  const corners=[[-1,1],[1,1],[1,-1],[-1,-1]].map(([x,y])=>pixel(point(x*w/2,h*(y/2-.03))));
  if(!corners.every(Boolean))return [0,100,'出画'];
- const [side,loss]=cut(bounds(corners));
+ const rect=bounds(corners),[side,loss]=cut(rect);
  const [blocked,by]=coverage(dots.map(([x,y])=>point(x,y)),meshes,ray,masks,new Set([obj.userData.part]));
  const height=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
  const size=Math.round(Math.min(height(corners[0],corners[3]),height(corners[1],corners[2])));
- return [side||blocked>38?0:size,Math.max(loss,blocked),loss>blocked?side:by];
+ return [side||blocked>38?0:size,Math.max(loss,blocked),loss>blocked?side:by,rect];
 }
 function targetFrame(obj,meshes,ray,masks,previous){
  const skip=new Set(),points=[],landmarks=[];
@@ -286,7 +288,7 @@ function tracked(o){
  // Unannotated old projects still get motion probes in addition to every text face.
  for(const [i,p] of o.objects.entries()){
    if(selected.size>=24)break;
-   if(p.draw||p.window||['at','rot','scale'].some(k=>Array.isArray(p[k]?.[0])))selected.add(i);
+   if(p.follow||p.draw||p.window||['at','rot','scale'].some(k=>Array.isArray(p[k]?.[0])))selected.add(i);
  }
  return {ids,selected};
 }
@@ -319,7 +321,7 @@ export function inspect(o,last,opening=false,maskAt=()=>[],maps=new Map()){
   const {root,parts}=build(o),masks=maskAt(t,api);
   frustum.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
   let visible=false,buried=0;
-  const meshes=[],ink={},loss={},motion={},contacts={},live=new Set();
+  const meshes=[],ink={},loss={},motion={},frames={},contacts={},live=new Set();
   root.traverseVisible(child=>{
    live.add(child);
    if(!child.isMesh||child.material.transparent||child.geometry.drawRange.count===0)return;
@@ -331,8 +333,8 @@ export function inspect(o,last,opening=false,maskAt=()=>[],maps=new Map()){
   for(const [i,[p,obj]] of parts.entries()){
    if(!live.has(obj))continue;
    if(p.text){
-     const [size,pct,by]=inkSample(obj,meshes,ray,masks);ink['t'+i]=size;
-     if(pct)loss[i]=[pct,by];
+     const [size,pct,by,rect]=inkSample(obj,meshes,ray,masks);ink['t'+i]=size;
+     if(pct){loss[i]=[pct,by];if(rect)frames['t'+i]=rect.map(Math.round)}
    }
    if(p.caption)ink['c'+i]=!last&&api.captions.some(a=>a[3]===p.caption)?34:0;
   }
@@ -342,13 +344,13 @@ export function inspect(o,last,opening=false,maskAt=()=>[],maps=new Map()){
     const snap=live.has(obj)&&targetFrame(obj,meshes,ray,masks,previous.get(i));
     if(!snap){previous.delete(i);continue}
     previous.set(i,snap.landmarks);
-    motion[i]=snap.info;rects.set(i,snap.rect);
+    motion[i]=snap.info;rects.set(i,snap.rect);frames[i]=snap.rect.map(Math.round);
   }
   for(const [n,f] of (o.focus||[]).entries())if(f.touch){
     const a=rects.get(tracks.ids.get(f.id)),b=rects.get(tracks.ids.get(f.result));
     if(a&&b)contacts[n]=Math.round(Math.hypot(Math.max(0,a[0]-b[2],b[0]-a[2]),Math.max(0,a[1]-b[3],b[1]-a[3])));
   }
-  data.push({visible,buried,ink,loss,motion,contacts});
+  data.push({visible,buried,ink,loss,motion,contacts,frames});
  }
  return data;
 }

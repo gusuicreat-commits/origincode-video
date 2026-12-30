@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import visibility
+import evidence as detail
 
 ROOT = Path(__file__).resolve().parent.parent
 MEDIA = ('样图.jpg', '运镜.jpg', '试听.m4a', '细节上.jpg', '细节下.jpg', '待审样片.mp4')
@@ -61,6 +62,9 @@ def observations(shot, samples, subtitles=(), start=0):
     if shot['kind']=='film':
         return notes, hard
     need(isinstance(samples,list) and len(samples)==31, '缺少取景检测数据，请重新预览')
+    if shot['kind']=='canvas':
+        import drawing
+        return drawing.observations(shot,samples,start)
     notes,hard=visibility.inspect(shot,samples,start)
     if shot['kind']=='screen':
         samples=[d['gap'] if isinstance(d,dict) else d for d in samples]
@@ -77,7 +81,7 @@ def observations(shot, samples, subtitles=(), start=0):
     items = [p for p in parts if p['shape']!='group']
     if items and all(p.get('text') or p['shape']=='person' for p in items):
         notes.append('当前由字牌或配角组成，遮住文字后能否讲清项目特有关系？')
-    if not any('draw' in p or 'window' in p or any(isinstance(p.get(k),list)
+    if not any('draw' in p or 'window' in p or 'follow' in p or any(isinstance(p.get(k),list)
                and isinstance(p[k][0],list) for k in ('at','rot','scale')) for p in parts):
         notes.append('构件静止，请判断造型和摄影能否独立解释功能')
     for i, part in enumerate(parts):
@@ -108,7 +112,7 @@ def diagnose(plan,samples,out):
     for i,(shot,data) in enumerate(zip(plan['shots'],samples),1):
         notes,hard=observations(shot,data,plan['SUB'],plan['HEAD']+shot['a'])
         if hard or notes:
-            rows.append({'镜号':i,'提醒':notes,'必须修复':hard})
+            rows.append({'镜号':i,'提醒':notes,'必须修复':hard,'复核时点':detail.choose(shot,data,plan['HEAD']+shot['a'])})
             for msg in hard+notes:
                 print(f'镜头 {i} '+('必须修复' if msg in hard else '仅供复核')+'：'+msg)
     save(out/'快检.json',rows)
@@ -116,18 +120,8 @@ def diagnose(plan,samples,out):
         raise ValueError('快检有明确缺陷，查看快检.json 与运镜图，先修复再预览')
 
 
-def detail_boards(out,plan,ff):
-    """Two images, two readable action instants per shot, decoded from the actual draft."""
-    half=(len(plan['shots'])+1)//2
-    for index,name in enumerate(('细节上.jpg','细节下.jpg')):
-        items=plan['shots'][index*half:(index+1)*half]
-        frames=[round((plan['HEAD']+s['a']+s['d']*r)*30) for s in items for r in (.50,.94)]
-        select='+'.join(f'eq(n\\,{n})' for n in frames)
-        ff('-i',out/'待审样片.mp4','-an','-vf',f'select={select},crop=1080:608:0:650,scale=720:406:flags=lanczos,tile=2x{len(items)}',
-           '-frames:v','1','-q:v','2',out/name)
-
-
-def packet(out, plan, samples, revision):
+def packet(out, plan, samples, revision, picks=None):
+    if picks is None:picks=detail.selections(plan,samples)
     dest = out/'审片'
     dest.mkdir(exist_ok=False)
     for file in MEDIA:
@@ -136,7 +130,7 @@ def packet(out, plan, samples, revision):
     meta = plan['meta']
     form = {'类型':'', '片头片尾':'', '听审':'', '试听':'', '连续播放':'', '播放观察':'', '逐镜':[]}
     half=(len(samples)+1)//2
-    card = {'工程指纹':revision,'母版版本':digest(ROOT/'series.json'), '细节图':f'上图第 1–{half} 镜，下图第 {half+1}–{len(samples)} 镜。每行中段、收尾。', '片名':meta['name'], '作者':meta.get('author','不署名'),
+    card = {'工程指纹':revision,'母版版本':digest(ROOT/'series.json'), '细节图':f'上图第 1–{half} 镜，下图第 {half+1}–{len(samples)} 镜。每行最后两格为实片选帧、对照帧。标有原图区域时，左侧多一格棕底原图局部。投影边界按 1080×608 的左、上、右、下像素，帧号从 0 开始。', '片名':meta['name'], '作者':meta.get('author','不署名'),
             '赛事':meta['badge'], '年份':meta['year'], '主办方':meta['organizer'],
             '标志':bool(meta['eventLogo']), '模拟':meta['simulated'], '逐镜':[]}
     need(len(samples)==len(plan['shots']), '逐镜检查数量不符')
@@ -148,8 +142,8 @@ def packet(out, plan, samples, revision):
         for msg in hard+notes:
             print(f'镜头 {i} 画面复核：{msg}')
         card['逐镜'].append({'镜号':i,'类型':shot['kind'],'起':round(a,3),'止':round(b,3),
-                              '字幕':lines,'提醒':notes,'必须修复':hard})
-        form['逐镜'].append({'镜号':i,'秒':round(round((a+shot['d']*.50)*30)/30,3),'结论':'','所见':'','修改':''})
+                              '字幕':lines,'提醒':notes,'必须修复':hard,'细节':picks[i-1]})
+        form['逐镜'].append({'镜号':i,'秒':picks[i-1]['秒'],'结论':'','所见':'','修改':''})
     save(dest/'审片单.json',card)
     form['版本'] = key([digest(dest/f) for f in EVIDENCE])
     save(dest/'空表.json',form)

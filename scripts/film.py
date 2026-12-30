@@ -5,7 +5,7 @@ import argparse, contextlib, functools, hashlib, http.server, json, math, os
 import re, shutil, socket, subprocess as sp, sys, tempfile, threading, wave
 sys.dont_write_bytecode=True
 from voice import generate
-import opening, visibility, design, camera_review, device, credits, review, shotcache, render_node
+import drawing, opening, visibility, design, camera_review, device, credits, review, shotcache, render_node
 
 DIR=Path(__file__).resolve().parent
 ASSETS=DIR.parent/"assets"
@@ -70,7 +70,8 @@ def validate(m,base,action):
     shots=m.get('shots')
     ensure(isinstance(shots,list) and 8<=len(shots)<=12,'需要 8 至 12 个镜头，片头和片尾自动添加')
     first=opening.mode(m)
-    issues=[];used={};streak=0;count=0;aspects={}
+    issues=[];used={};count=0;aspects={};drawings={}
+    reuse={}
     if (base/'复用.json').exists():
         reuse=json.loads((base/'复用.json').read_text(encoding='utf-8-sig'))
         ensure(reuse['name']==m['name'] and reuse.get('opening')==m.get('opening') and
@@ -83,8 +84,8 @@ def validate(m,base,action):
         try:
             ensure(isinstance(o,dict),"需填写镜头对象")
             k=o.get("kind")
-            options={'model':['objects','camera','curve'],'film':['file','clip','ai'],'screen':['file','clip','camera','curve','tap','note','crop']}
-            ensure(isinstance(k,str) and k in options, "kind 选 model、screen、film。旧分镜请先运行 retake.py，并按 references/design.md 自己建模和设计运镜")
+            options={'canvas':['file','focus'],'model':['objects','camera','curve'],'film':['file','clip','ai'],'screen':['file','clip','camera','curve','tap','note','crop']}
+            ensure(isinstance(k,str) and k in options, "kind 选 canvas、model、screen 或 film。二维用 references/canvas.md，三维与界面用 references/design.md")
             ensure("voice" not in o,"系列版只用原工程专属音色，去掉 voice 字段")
             if k in ('screen','model'):
                 options[k].extend(('cameraReason','focus'))
@@ -94,13 +95,16 @@ def validate(m,base,action):
             other=set(o)-set(options[k])-set(['say','label','kind','subtitleAt'])
             ensure(not other,"不支持 "+str(sorted(other)))
             if i and o.get("file")=="开场.mp4":raise ValueError("第一镜的视频不能重复使用")
-            if i==len(shots)-1:ensure(k=='model',"末镜要回到人物或场景，呼应开头")
             if i==0 or i==len(shots)-1:ensure("label" not in o and "counter" not in o,"首尾文字由 hook 和 echo 生成，去掉多余标签")
-            if k in ('screen','film'):streak+=1
-            else:streak=0
-            ensure(streak<=3,"连续平面素材过多，穿插能表现功能的三维场景")
+            if k=='canvas':
+                src=local(base,o.get('file'))
+                key=drawing.validate(src)
+                if key in drawings:raise ValueError(f'与镜头 {drawings[key]} 的二维源码相同，按本镜意图另画动作或结果')
+                drawings[key]=i+1
+                if not i and 'firstShot' in reuse and 'firstDrawing' in reuse:
+                    ensure(key==reuse['firstDrawing'],'已选择保留原开场，请还原首镜脚本或另建普通重拍')
             if k=='model':design.model(o)
-            if k in ('screen','model'):visibility.validate(o)
+            if k in ('screen','model','canvas'):visibility.validate(o)
             if "label" in o:ensure(text(o['label'],12),"label 最长 12 个字")
             lines=o.get('say')
             ensure(isinstance(lines,list) and 1<=len(lines)<=4 and all(text(z,18) and re.search(r'[\w\u3400-\u9fff]',z) for z in lines),"say 用 1 至 4 个短句，每句最多 18 字")
@@ -146,7 +150,7 @@ def validate(m,base,action):
                 else:ensure(type(o.get('ai')) is bool,"film 的 ai 填 true 或 false")
         except (ValueError,TypeError,KeyError) as e:issues.append(f"镜头 {i+1}：{e}")
     ensure(not issues,'\n'.join(issues))
-    ensure(sum(o['kind']=='model' for o in shots)>=3,"至少三个由你建模的 model 镜头，最后一镜设计成呼应开场的场景")
+    # An explanatory sequence can be drawn, modeled or demonstrated on the product itself.
     design.variety(shots)
     for note in camera_review.review(shots,aspects):
         print('审片提醒：'+note,flush=True)
@@ -212,7 +216,9 @@ def prep(m,base,tmp,ev,audio_only=False,voice_limit=0):
         s.update(a=frames/30,d=n/30,start=HEAD+frames/30+lead)
         caps=captions(f,o,s['start'],duration)
         subs.extend(caps)
-        if "file" in o and not audio_only:
+        if o['kind']=='canvas':
+            if not audio_only:s['canvasSource']=drawing.source(local(base,o['file']))
+        elif "file" in o and not audio_only:
             src=local(base,o["file"])
             crop=''
             if 'crop' in o:
@@ -289,6 +295,9 @@ def server(tmp):
         def log_message(self,*a):pass
         def end_headers(self):
             self.send_header('Cache-Control','no-store')
+            if self.path.split('?',1)[0]=='/canvas-worker.js':
+                # Only this isolated worker compiles drawing code. No network, imports or child workers.
+                self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-eval'; worker-src 'none'; connect-src 'none'")
             super().end_headers()
         def list_directory(self,*a):return self.send_error(404)
         def send_head(self):
@@ -337,7 +346,8 @@ def renderer(tmp,port,engine):
 def finish(tmp,p,out,cache,stats):
     N=p['N']
     shotcache.assemble(tmp,cache,stats)
-    if (tmp/'media').is_dir() and not (tmp/'media').is_symlink():shutil.rmtree(tmp/'media')
+    # Review crops may reference any decoded source frame. The enclosing
+    # TemporaryDirectory cleans media after both assembly and packet creation.
     ff('-f','concat','-safe',0,'-i','list.txt','-i','sound.m4a','-map','0:v','-map','1:a','-c','copy','-movflags','+faststart','master.mp4',cwd=tmp)
     for segment in tmp.glob('seg*.mp4'):segment.unlink()
     vid=tmp/'master.mp4'
@@ -422,7 +432,7 @@ def main():
         return
     if args.action=='check':
         generate(m['shots'],story.parent/'.live')
-        what={'model':'本地场景动画','film':'即梦真人' if m['shots'][0].get('ai') else '实拍'}
+        what={'canvas':'纯代码二维动画','model':'本地三维动画','film':'即梦真人' if m['shots'][0].get('ai') else '实拍'}
         print("原工程声轨齐备，开场为"+what[m['shots'][0]['kind']]+"，母版校验通过。")
         return
     if config and args.action in ('proof','preview','render'):
@@ -486,8 +496,8 @@ def main():
             return
         finish(tmp,p,out,cache,stats)
         if args.action=='preview':
-            review.detail_boards(out,p,ff)
-            review.packet(out,p,samples,revision)
+            picks=review.detail.boards(out,p,ff,samples,tmp)
+            review.packet(out,p,samples,revision,picks)
         else:print('独审未完成，仅导出待审样片。')
 if __name__=='__main__':
     try:main()

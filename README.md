@@ -1,12 +1,19 @@
 # 中源黑客松 · 项目宣传片
 
-[下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.2.0](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.2.0)
+[下载最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip) · [查看发布记录](https://github.com/gusuicreat-commits/origincode-video/releases) · [固定使用 v1.3.0](https://github.com/gusuicreat-commits/origincode-video/releases/tag/v1.3.0)
 
 **Codex、Claude Code、Gemini CLI 和 VS Code 中的 GitHub Copilot 都可以按下表配置。** Windows 和 macOS 共用一个安装包。其他 AI Agent 只要能读取 [SKILL.md](SKILL.md)、读写项目文件并运行本地命令，也能按步骤制作。纯聊天助手可以协助写分镜，无法直接在你的电脑上导出视频。
 
-### v1.2.0 默认用场景动画开场，新增三项画面检查
+### v1.3.0 默认用纯代码 2D 开场，后续画法由 AI 选择
 
-首个故事镜头用本地三维动画讲清项目解决的麻烦，无需为开场登录即梦或消耗积分。赛事片头、标志、排版和声音沿用系列规范。三维造型、动作、布景和运镜由 AI 按项目设计。也可以指定使用实拍或即梦真人开场。
+赛事片头保持不变。正文第一镜默认用[纯代码 Canvas 2D 动画](references/canvas.md)演示使用产品前遇到的困难，无需视频生成账号或积分。如果观众需要看懂空间关系，且当前 Agent 能稳定呈现关键动作，就可以选 3D。用户指定的画法优先。
+
+后续镜头可自由组合二维、三维、实拍和真实项目界面，至少保留一镜真实演示。没有三维镜头数量要求，建模、布局、动作和运镜由 AI 自行设计。系列标志、字体、声音与版式沿用原规范。
+
+- **动作联动**　可用 [`follow`](references/design.md#动作联动) 让笔尖沿线移动，或让探头贴住运动中的部件。其他物体和相机仍可独立运动。
+- **断点续传**　[远程渲染](references/series.md#可选的远程渲染节点)时，上传素材、回传区段和检查图都能在校验后续传。请把制作电脑和渲染电脑更新到同一版。
+
+### 画面检查
 
 - **动作表达**　确认观众有机会看见动作和结果。明确标记了接触动作时，会提示笔尖、探头等部位在画面上是否对得上。
 - **物体遮挡**　检查重要物件和字迹是否被其他物体、标题或标签挡住，指出可疑时段和遮挡来源。
@@ -47,7 +54,7 @@
 - 默认用项目里的物件、流程或数据做本地场景动画，无需即梦账号、积分或预先拍摄。可指定使用自己的实拍。选用即梦真人开场时，需要 Agent 能操作已登录即梦的浏览器，并由你确认积分用量。也可以按 AI 给的提示词自行生成并提供原片。
 - 首次配音或补录先确认本片允许的段数，再按需[配置原音色和 API](#3-准备声音和开场)。独立审片需要能看图、听音的另一位 AI 或人工审片者。
 
-输出 **70–80 秒的竖屏 MP4**，1080 × 1920，30 fps。赛事片头、开场大字与转场、字体、版式、灯光、材质、旁白与音乐保持统一。AI 从项目取材，设计三维造型、空间布局、物体动画和运镜。
+输出 **70–80 秒的竖屏 MP4**，1080 × 1920，30 fps。赛事片头、开场大字与转场、字体、版式、灯光、材质、旁白与音乐保持统一。AI 从项目取材，设计二维或三维造型、空间布局、物体动画和运镜。
 
 **实测范围**　Windows 和 macOS 均已验证渲染。Codex 内的 DeepSeek Max 已实测到独立审片、返工和待审样片导出。Claude Code 已通过技能目录格式校验。其他 Agent 的安装和调用方式按官方文档列出，尚未逐一完成全流程出片测试。
 
@@ -62,7 +69,7 @@
 
 手动安装时，下载[最新版安装包](https://github.com/gusuicreat-commits/origincode-video/releases/latest/download/origincode-video.zip)，将完整的 `origincode-video` 文件夹放入上表对应的个人技能目录。确认目录结构为 `个人技能目录/origincode-video/SKILL.md`，同级保留 `scripts`、`assets`、`references` 和 `series.json`。已有同名手动安装目录时请先将它备份到技能目录外。
 
-下方命令以 Codex 和 Gemini CLI 共用的 `.agents/skills` 为例。**其他 Agent 按上表修改第一行的安装路径。** 已解压 ZIP 的用户跳过 `git clone` 一行。Git 默认获取 `main` 分支，固定版本可下载 [v1.2.0 安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.2.0/origincode-video.zip)。
+下方命令以 Codex 和 Gemini CLI 共用的 `.agents/skills` 为例。**其他 Agent 按上表修改第一行的安装路径。** 已解压 ZIP 的用户跳过 `git clone` 一行。Git 默认获取 `main` 分支，固定版本可下载 [v1.3.0 安装包](https://github.com/gusuicreat-commits/origincode-video/releases/download/v1.3.0/origincode-video.zip)。
 
 ### Windows · PowerShell
 
@@ -89,7 +96,7 @@ python3 "$S/scripts/film.py" doctor
 | 场景 | 需要准备 |
 | --- | --- |
 | 首次录音、补录或改词 | 使用有权限调用系列专属音色的账户，在本机设置 `ORIGINCODE_VOICE_ID` 和 `OPENAI_API_KEY`，或按[配音配置说明](references/generate.md#原工程的声音)准备本地配置。新录音会产生 API 用量。 |
-| 默认场景动画 | 不需要额外素材。AI 根据项目设计第一镜的造型、动作和运镜，渲染器生成画面。 |
+| 默认纯代码二维动画 | 使用支持 OffscreenCanvas 的 Chrome 或 Edge，本地逐帧绘制，无需视频账号。选择远端渲染时，绘制源码随画面任务发送到指定的电脑。 |
 | 指定实拍 | 提供已有实拍文件，建议能看清一段约 5 至 8 秒的动作。 |
 | 指定即梦真人 | 登录即梦。AI 核对已有素材和报价，只有在本次明确授权后才提交一条，不充值、不自动重抽。 |
 | 同项目重拍或换电脑出片 | 保留完整可信的任务目录，包含隐藏的 `.live`、指定的视频原件与相应记录、项目素材、原混音、时间轴。录音和校验索引齐备时可离线使用。旧工程迁移请看[跨电脑复用已有原声](references/generate.md#跨电脑复用已有原声)。 |
@@ -98,7 +105,7 @@ python3 "$S/scripts/film.py" doctor
 
 ## 4. 在自己的项目中制作
 
-使用[对应 Agent 的调用方式](#在自己的项目里调用)启动制作。AI 会核对功能、选材、写分镜、建模、预览并导出到新的本地目录。已有内容有效的同项目成片时，默认复用原声，连同开场重新设计画面。明确要求保留旧开场时才沿用原镜。
+使用[对应 Agent 的调用方式](#在自己的项目里调用)启动制作。AI 会核对功能、选材、写分镜、绘图或建模、预览并导出到新的本地目录。已有内容有效的同项目成片时，默认复用原声，连同开场重新设计画面。明确要求保留旧开场时才沿用原镜。
 
 ### 确认署名和场次
 
@@ -116,9 +123,9 @@ python3 "$S/scripts/film.py" doctor
 
 听审、原速连续播放和逐镜画面分开判定。只有可定位的缺陷才返工。缺少核验能力时交付 `待审样片.mp4` 和审片包，可交另一位独立审片者核验同一版本。全部通过后程序核对工程与审片版本，原样导出已审视频。程序不能证明填写者身份。
 
-检查器将三维镜头和界面镜头分开比较，识别反复推拉、相似运动路径与停顿。程序指出具体镜号，改法由 AI 自行设计。固定机位可以保留，刻意呼应的处理见[运镜说明](references/design.md#运镜重复时)。
+二维快检查空画面、重复取帧一致性、文字大小、边界与包装重叠，逐镜查看动作与可读性。运镜检查器将三维镜头和界面镜头分开比较，识别反复推拉、相似运动路径与停顿。程序指出具体镜号，改法由 AI 自行设计。固定机位可以保留，刻意呼应的处理见[运镜说明](references/design.md#运镜重复时)。
 
-收到 `成片.mp4` 后，用 `运镜.jpg` 复查动作和遮挡，用 `试听.m4a` 核对旁白。保留任务目录和 `时间轴.json`，方便重拍。
+**发布前请再看一次状态变化。** 静帧审片可能漏掉逻辑矛盾。重点看每镜最后一秒，确认条件、按钮和结果对应同一对象。例如，仍显示「缺项」时，画面不应同时提示「全部完成」。再原速播放带声视频，核对旁白和动作。保留任务目录和 `时间轴.json`，方便重拍。
 
 ## 参考与许可
 

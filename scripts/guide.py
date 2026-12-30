@@ -29,10 +29,19 @@ def locations(root):
             continue
 
 
-def signature(data):
+def signature(data,base=None):
     # Compare only properties preserved by film.prep, including the creative work.
     keys = ("kind", "label", "camera", "objects", "note", "tap", "crop", "curve")
-    return [{k: s.get(k) for k in keys} for s in data["shots"]]
+    rows=[{k: s.get(k) for k in keys} for s in data["shots"]]
+    for row,shot in zip(rows,data['shots']):
+        if row['kind']=='canvas':
+            if base is None:
+                row['canvasSource']=shot.get('canvasSource')
+            else:
+                p=(base/shot.get('file','')).resolve()
+                if p.is_relative_to(base.resolve()) and p.is_file() and p.stat().st_size<=262144:
+                    row['canvasSource']=p.read_text(encoding='utf-8-sig')
+    return rows
 
 
 def jobs(root):
@@ -52,10 +61,10 @@ def jobs(root):
             if f.is_file() and not f.is_symlink():
                 j = read(f)
                 first=(j.get('shots') or [{}])[0]
-                ready=(first.get('kind')=='model' or
+                ready=(first.get('kind') in ('canvas','model') or
                        first.get('kind')=='film' and (first.get('ai') is False or (folder/"开场记录.json").is_file()))
                 if ready and (folder/".live").is_dir():
-                    tasks.append((f, j["name"], signature(j)))
+                    tasks.append((f, j["name"], signature(j,folder)))
                     for preview in folder.glob('预览*'):
                         if preview.is_dir() and not preview.is_symlink():
                             match(preview)

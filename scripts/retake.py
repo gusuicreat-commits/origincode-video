@@ -6,7 +6,7 @@ import argparse, json, shutil, tempfile, subprocess
 from pathlib import Path
 import film, voice, credits
 
-def prepare(story,target,revise=False,answer=None,keep_opening=False):
+def prepare(story,target,revise=False,answer=None,keep_opening=False,opening_kind='canvas'):
     film.verify()
     story=story.resolve();base=story.parent
     target=target.resolve()
@@ -14,7 +14,8 @@ def prepare(story,target,revise=False,answer=None,keep_opening=False):
     m=json.loads(story.read_text(encoding='utf-8-sig'))
     film.check([m]);items=m['shots']
     film.ensure(revise or not answer or m['name']==answer[0], '改片名请用 --revise 建新任务')
-    film.ensure(8<=len(items)<=12 and items[0].get('kind') in ('model','film'),'找不到完整的原分镜或开场')
+    film.ensure(8<=len(items)<=12 and items[0].get('kind') in ('canvas','model','film'),'找不到完整的原分镜或开场')
+    film.ensure(opening_kind in ('canvas','model'),'开场类型填 canvas 或 model')
     keep=revise or keep_opening
     if keep and items[0]['kind']=='film' and items[0].get('ai') is not False:
         film.opening.check(m,base)
@@ -72,12 +73,23 @@ def prepare(story,target,revise=False,answer=None,keep_opening=False):
         for i,s in enumerate(items):
             o=dict(s) if revise else {k:s[k] for k in ('say','label','subtitleAt') if k in s}
             if i==0 and not keep:
-                o.update(kind='model',objects=[],camera=[])
+                if opening_kind=='canvas':o.update(kind='canvas',file='scene.js')
+                else:o.update(kind='model',objects=[],camera=[])
                 result.append(o)
                 continue
             if i==0 and keep_opening:
                 o=dict(s)
-            if s['kind'] in ('screen','film'):
+            if s['kind']=='canvas':
+                if revise or (not i and keep_opening):
+                    src=film.local(base,s['file'])
+                    key=film.drawing.validate(src)
+                    if not i and keep_opening:lock['firstDrawing']=key
+                    if src not in files:
+                        rel=f'绘图/{i+1:02d}.js'
+                        copy(src,job/rel);files[src]=rel
+                    o['file']=files[src]
+                else:o.update(kind='canvas',file=f'scene-{i+1:02d}.js')
+            elif s['kind'] in ('screen','film'):
                 o.update({k:s[k] for k in ('kind','ai','crop','clip','tap','note') if k in s})
                 src=film.local(base,s['file'])
                 if src not in files:
@@ -96,8 +108,10 @@ def prepare(story,target,revise=False,answer=None,keep_opening=False):
     if not answer:print('按已确认的署名、作品名和场次运行 credits.py。')
     if revise:print('改稿可调整台词与开场，按 plan 核对缺项。未复用旧混音和审片结论。')
     else:
-        print('沿用原开场。' if keep else '第一镜已留空，请为原旁白设计本地场景动画，无需开场视频。')
-        print('离线重拍。自主设计留空的 model 构件和 model、screen 运镜。')
+        if keep:print('沿用原开场。')
+        elif opening_kind=='canvas':print('第一镜默认 canvas，请在任务目录写 scene.js，按 references/canvas.md 定义 function draw(g,t,d)。可自行改用 model。')
+        else:print('已选 model 开场，请为原旁白自行建模与设计运镜。')
+        print('离线重拍。后续镜头的类型可按内容改选，造型、动画和运镜自主设计。保留台词顺序及真实演示。')
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
@@ -106,7 +120,8 @@ if __name__=='__main__':
     group=ap.add_mutually_exclusive_group()
     group.add_argument('--revise',action='store_true',help='从原稿建可编辑副本，保留可复用的素材')
     group.add_argument('--keep-opening',action='store_true',help='明确要求原样保留原首镜时使用。默认重做场景动画')
+    group.add_argument('--opening',choices=['canvas','model'],default='canvas',help='仅设置新重拍首镜的初始类型，仍可在分镜改选')
     credits.arguments(ap,required=False)
     a=ap.parse_args()
-    try:prepare(a.old,a.new,a.revise,credits.answer(a),a.keep_opening)
+    try:prepare(a.old,a.new,a.revise,credits.answer(a),a.keep_opening,a.opening)
     except (ValueError,TypeError,KeyError,OSError) as e:sys.exit('请修正：'+str(e))
